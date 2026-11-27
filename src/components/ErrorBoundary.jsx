@@ -14,6 +14,21 @@ export class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     console.error('ErrorBoundary atrapó un error no controlado:', error, errorInfo);
     this.setState({ errorInfo });
+    try {
+      fetch('/api/telemetry-alert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: 'Conta Inovatel',
+          endpoint: 'ErrorBoundary',
+          level: 'CRITICAL',
+          title: error?.message || 'Crash de UI React',
+          message: `${typeof window !== 'undefined' ? window.location.href : ''}\n${error?.stack || ''}`
+        })
+      }).catch(() => {});
+    } catch {
+      // No bloquear UI de recuperación
+    }
   }
 
   handleReload = () => {

@@ -1,0 +1,64 @@
+#!/bin/sh
+# ============================================================================
+# 🛡️ Antigravity Pre-Push Gate (Nivel Empresarial 5)
+# Bloquea git push si detecta secretos expuestos o fallos en lint / build.
+# ============================================================================
+set -e
+
+echo ""
+echo "================================================================="
+echo "🛡️ ANTIGRAVITY PRE-PUSH GATE (Secrets Shield + Lint + Build)"
+echo "================================================================="
+
+# 1. Secrets Shield sobre archivos trackeados / pendientes
+node -e '
+  const fs = require("fs");
+  const path = require("path");
+  const patterns = [
+    /sk_(live|test)_[0-9a-zA-Z]{20,}/,
+    /rk_(live|test)_[0-9a-zA-Z]{20,}/,
+    /sk-proj-[0-9a-zA-Z_-]{20,}/,
+    /ghp_[0-9a-zA-Z]{30,}/,
+    /github_pat_[0-9a-zA-Z_]{30,}/,
+    /re_[0-9a-zA-Z_]{20,}/,
+    /ntn_[0-9a-zA-Z]{20,}/,
+    /nfp_[0-9a-zA-Z]{20,}/,
+    /\b[0-9]{8,10}:AA[0-9a-zA-Z_-]{33}\b/,
+    /postgres(ql)?:\/\/[^\/\s:@]+:[^@\s\/${}]+@(?!localhost\b|127\.0\.0\.1\b|db\b)[^\/\s]+/,
+    /-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/
+  ];
+  const skipDirs = new Set(["node_modules", "dist", "build", ".git", ".next", ".vite", "releases", "coverage"]);
+  const exts = /\.(js|jsx|ts|tsx|mjs|cjs|html|sql|ps1|py|go|sh|bat|json|yml|yaml)$/;
+  let leaks = [];
+  function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skipDirs.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (exts.test(e.name) && e.name !== "package-lock.json") {
+        const txt = fs.readFileSync(full, "utf8");
+        for (const p of patterns) {
+          if (p.test(txt)) leaks.push(full);
+        }
+      }
+    }
+  }
+  walk(".");
+  if (leaks.length > 0) {
+    console.error("❌ [PRE-PUSH BLOQUEADO] Secreto detectado en:", leaks.join(", "));
+    process.exit(1);
+  }
+  console.log("✅ [1/3] Secrets Shield OK (0 fugas)");
+'
+
+if [ -f "package.json" ]; then
+  echo "🔍 [2/3] Ejecutando npm run lint..."
+  npm run lint
+
+  echo "🏗️ [3/3] Ejecutando npm run build..."
+  npm run build
+fi
+
+echo "💚 PRE-PUSH SUPERADO — Push autorizado."
+echo "================================================================="
+echo ""

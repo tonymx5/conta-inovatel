@@ -8,7 +8,10 @@
     "test": "node scripts/test-tax-calculations.js && node scripts/test-deposit-segregation.js && node scripts/test-monthly-forecast.js",
     "build": "vite build",
     "lint": "oxlint",
+    "db:audit": "node bin/audit-db.js",
     "db:restore": "node bin/restore-db.js --dry-run",
+    "test:smoke": "node bin/smoke-test.js",
+    "verify": "npm run lint && npm run build && npm test && npm run db:audit && npm run test:smoke",
     "reset-pin": "node scripts/reset-pin.js",
     "preview": "vite preview",
     "deploy": "powershell -ExecutionPolicy Bypass -File ./deploy.ps1"
