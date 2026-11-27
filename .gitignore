@@ -40,3 +40,5 @@ Documentos/*.json
 Documentos/plantillas_calendario/
 *.xlsx
 
+
+.vercel
