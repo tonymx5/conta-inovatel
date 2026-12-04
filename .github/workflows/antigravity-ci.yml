@@ -1,5 +1,8 @@
 name: Antigravity CI (Verify & Secrets Shield)
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, master, staging]
@@ -57,10 +60,10 @@ jobs:
             console.log("✅ Secrets Shield OK (0 leaks)");
           '
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -73,26 +76,49 @@ jobs:
         run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
 
       - name: Run Unit Tests (if defined)
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
         run: |
-          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test && !p.scripts.test.includes('audit-db') && !p.scripts.test.includes('smoke-test') ? 0 : 1)"; then
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['test:unit'] ? 0 : 1)"; then
+            npm run test:unit
+          elif node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test && !p.scripts.test.includes('audit-db') && !p.scripts.test.includes('smoke-test') ? 0 : 1)"; then
             npm test
           else
             echo "ℹ️ Sin suite unitaria separada; validando en smoke test."
           fi
 
+      - name: Run Manifest Audit (if defined)
+        run: |
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['audit:manifest'] ? 0 : 1)"; then
+            npm run audit:manifest
+          fi
+
       - name: Run Live DB Audit & Smoke Test (when secrets configured)
-        if: secrets.VITE_SUPABASE_URL != '' && secrets.VITE_SUPABASE_ANON_KEY != ''
+        if: github.event_name == 'push'
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          if { [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; } && { [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]; }; then
+            echo "ℹ️ Secrets de Supabase no configurados en GitHub; omitiendo auditoría en vivo."
+            exit 0
+          fi
           if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['db:audit'] ? 0 : 1)"; then
             npm run db:audit
           fi
-          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['test:smoke'] ? 0 : 1)"; then
+          if [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] && node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['test:smoke'] ? 0 : 1)"; then
             npm run test:smoke
+          else
+            echo "ℹ️ SUPABASE_SERVICE_ROLE_KEY no configurada o sin test:smoke; omitiendo smoke test en vivo."
           fi
