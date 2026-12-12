@@ -9,6 +9,7 @@ import BackupModal from './components/BackupModal';
 import { FileText, BarChart3, TrendingUp, CreditCard, Users, Settings, Receipt, Calendar } from 'lucide-react';
 import { storageService } from './services/storageService';
 import { supabase } from './services/supabaseClient';
+import { isNetworkAuthError } from './utils/authNetworkUtils';
 
 // Application Modules
 import InvoicesModule from './components/InvoicesModule';
@@ -45,16 +46,48 @@ export default function App() {
   const [isSessionLocked, setIsSessionLocked] = useState(initialSession.locked);
 
   useEffect(() => {
-    // Initial silent sync with cloud database (Supabase), Realtime listener, and 30s Polling Heartbeat
-    storageService.syncFromSupabase();
-    storageService.initRealtimeSubscription();
-    storageService.startPolling(30000);
+    if (isSessionLocked) {
+      storageService.stopPolling();
+      storageService.unsubscribeRealtime();
+      return;
+    }
+
+    let cancelled = false;
+
+    const startCloudSync = async () => {
+      try {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (cancelled) return;
+
+        // Sin red (PWA reabierta offline con token por renovar): conservar la sesión local y reintentar al volver la conexión
+        if (!session && sessionError && isNetworkAuthError(sessionError)) {
+          return;
+        }
+
+        if (!session) {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+          setIsSessionLocked(true);
+          setUserRole('operator');
+          return;
+        }
+
+        // Initial silent sync with cloud database (Supabase), Realtime listener, and 30s Polling Heartbeat
+        storageService.syncFromSupabase();
+        storageService.initRealtimeSubscription();
+        storageService.startPolling(30000);
+      } catch (err) {
+        console.error('Error verifying auth session:', err);
+      }
+    };
+
+    startCloudSync();
 
     return () => {
+      cancelled = true;
       storageService.stopPolling();
       storageService.unsubscribeRealtime();
     };
-  }, []);
+  }, [isSessionLocked]);
 
   // Timer de Inactividad (10 min sin movimiento -> Log off / Bloqueo)
   useEffect(() => {
@@ -94,11 +127,16 @@ export default function App() {
           if (Date.now() - lastActivity >= INACTIVITY_TIMEOUT_MS) {
             console.warn('Cierre de sesión por inactividad de 10 minutos.');
             localStorage.removeItem(SESSION_STORAGE_KEY);
+            storageService.stopPolling();
+            storageService.unsubscribeRealtime();
+            Promise.resolve(supabase.auth.signOut()).catch(() => {});
             setIsSessionLocked(true);
             setUserRole('operator');
             storageService.logAudit('SISTEMA', 'CIERRE_SESION_INACTIVIDAD', 'Sesión cerrada por 10 min de inactividad');
           }
         } else {
+          storageService.stopPolling();
+          storageService.unsubscribeRealtime();
           setIsSessionLocked(true);
           setUserRole('operator');
         }
@@ -145,7 +183,6 @@ export default function App() {
 
   const handleLoginSuccess = (role) => {
     setUserRole(role);
-    setIsSessionLocked(false);
     if (role !== 'admin' && (activeTab === 'agenda' || activeTab === 'provider_deductions' || activeTab === 'investments')) {
       setActiveTab('invoices');
     }
@@ -153,13 +190,15 @@ export default function App() {
       role,
       lastActivity: Date.now()
     }));
-    // Sincronización inmediata con Supabase para actualizar datos en vivo sin F5
-    storageService.syncFromSupabase();
+    // Al desbloquear isSessionLocked, el useEffect autenticado inicia syncFromSupabase + Realtime + Polling
+    setIsSessionLocked(false);
   };
 
   const handleLockSession = () => {
     localStorage.removeItem(SESSION_STORAGE_KEY);
-    supabase.auth.signOut().catch(() => {});
+    storageService.stopPolling();
+    storageService.unsubscribeRealtime();
+    Promise.resolve(supabase.auth.signOut()).catch(() => {});
     setIsSessionLocked(true);
     setUserRole('operator');
     if (activeTab === 'agenda' || activeTab === 'provider_deductions' || activeTab === 'investments') {

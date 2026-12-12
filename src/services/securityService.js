@@ -2,6 +2,9 @@
 
 import { storageService } from './storageService';
 import { supabase } from './supabaseClient';
+import { isNetworkAuthError, isRateLimitAuthError } from '../utils/authNetworkUtils';
+
+export { isNetworkAuthError };
 
 const AUTH_PROFILES = {
   OPERATOR: {
@@ -19,6 +22,39 @@ const AUTH_PROFILES = {
 const buildAuthPassword = (label, pin) => `ContaInovatel_${label}_${pin}#SecureAuth`;
 
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+const OFFLINE_DEVICE_MSG = 'Sin conexión a internet en tu dispositivo. Verifica tu Wi-Fi o datos móviles e intenta nuevamente.';
+const SERVER_NETWORK_MSG = 'Error de red al conectar con el servidor. Revisa tu conexión, VPN o bloqueador de anuncios e intenta nuevamente.';
+const RATE_LIMIT_MSG = 'Límite de solicitudes de Supabase Auth alcanzado. Espera unos segundos e intenta nuevamente.';
+
+function isDeviceOffline() {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+async function signInWithRetry(email, password, retries = 1) {
+  let attempt = 0;
+  while (attempt <= retries) {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (!error && data?.session) {
+        return { data, error: null, isNetworkFail: false };
+      }
+      if (error && isNetworkAuthError(error) && attempt < retries) {
+        attempt += 1;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        continue;
+      }
+      return { data, error, isNetworkFail: isNetworkAuthError(error) };
+    } catch (authEx) {
+      if (isNetworkAuthError(authEx) && attempt < retries) {
+        attempt += 1;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        continue;
+      }
+      return { data: null, error: authEx, isNetworkFail: isNetworkAuthError(authEx) };
+    }
+  }
+  return { data: null, error: new Error('Failed to fetch'), isNetworkFail: true };
+}
 
 export const securityService = {
   // Stable client identifier for server-side brute-force lockout RPC
@@ -58,6 +94,14 @@ export const securityService = {
       };
     }
 
+    if (isDeviceOffline()) {
+      return {
+        success: false,
+        isLocked: false,
+        message: OFFLINE_DEVICE_MSG
+      };
+    }
+
     const clientId = securityService.getClientIdentifier();
     try {
       const { data: srvLock } = await supabase.rpc('verificar_lockout_pin', { p_ip: clientId });
@@ -77,23 +121,27 @@ export const securityService = {
     const clean = inputPassword ? inputPassword.trim() : '';
     let matchedProfile = null;
     let lastAuthError = null;
+    let networkErrorDetected = false;
 
     if (clean) {
       for (const profile of [AUTH_PROFILES.ADMIN, AUTH_PROFILES.OPERATOR]) {
-        try {
-          const { data, error } = await supabase.auth.signInWithPassword({
-            email: profile.email,
-            password: buildAuthPassword(profile.label, clean)
-          });
-          if (!error && data?.session) {
-            matchedProfile = profile;
-            break;
-          }
-          if (error) {
-            lastAuthError = error;
-          }
-        } catch (authEx) {
-          lastAuthError = authEx;
+        const { data, error, isNetworkFail } = await signInWithRetry(
+          profile.email,
+          buildAuthPassword(profile.label, clean)
+        );
+        if (!error && data?.session) {
+          matchedProfile = profile;
+          break;
+        }
+        if (error) {
+          lastAuthError = error;
+        }
+        if (isNetworkFail) {
+          networkErrorDetected = true;
+          break;
+        }
+        if (isRateLimitAuthError(error)) {
+          break;
         }
       }
     }
@@ -116,19 +164,18 @@ export const securityService = {
 
     // Si hubo error específico de límite de tasa (429) o red, transparentar sin penalizar inmediatamente
     if (lastAuthError) {
-      const errMsg = (lastAuthError.message || '').toLowerCase();
-      if (lastAuthError.status === 429 || errMsg.includes('rate limit') || errMsg.includes('too many requests')) {
+      if (isRateLimitAuthError(lastAuthError)) {
         return {
           success: false,
           isLocked: false,
-          message: 'Límite de solicitudes de Supabase Auth alcanzado. Espera unos segundos e intenta nuevamente.'
+          message: RATE_LIMIT_MSG
         };
       }
-      if (errMsg.includes('failed to fetch') || errMsg.includes('networkerror') || errMsg.includes('network request failed')) {
+      if (networkErrorDetected || isNetworkAuthError(lastAuthError)) {
         return {
           success: false,
           isLocked: false,
-          message: 'Error de red al conectar con el servidor. Revisa tu conexión a internet.'
+          message: SERVER_NETWORK_MSG
         };
       }
     }
@@ -181,6 +228,14 @@ export const securityService = {
       return { success: false, isLocked: true, remainingMs: lockedMs };
     }
 
+    if (isDeviceOffline()) {
+      return {
+        success: false,
+        isLocked: false,
+        message: OFFLINE_DEVICE_MSG
+      };
+    }
+
     const clientId = securityService.getClientIdentifier();
     try {
       const { data: srvLock } = await supabase.rpc('verificar_lockout_pin', { p_ip: clientId });
@@ -196,45 +251,40 @@ export const securityService = {
     let lastAdminAuthError = null;
 
     if (clean) {
-      try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: AUTH_PROFILES.ADMIN.email,
-          password: buildAuthPassword(AUTH_PROFILES.ADMIN.label, clean)
-        });
+      const { data, error } = await signInWithRetry(
+        AUTH_PROFILES.ADMIN.email,
+        buildAuthPassword(AUTH_PROFILES.ADMIN.label, clean)
+      );
 
-        if (!error && data?.session) {
-          try {
-            await supabase.rpc('registrar_intento_pin', { p_ip: clientId, p_exito: true });
-          } catch {
-            // Operación auxiliar no bloqueante
-          }
-          localStorage.removeItem('admin_failed_attempts');
-          localStorage.removeItem('admin_tried_passwords');
-          storageService.logAudit('ADMIN', 'LOGIN_ADMIN', 'Acceso Administrador desbloqueado');
-          return { success: true };
+      if (!error && data?.session) {
+        try {
+          await supabase.rpc('registrar_intento_pin', { p_ip: clientId, p_exito: true });
+        } catch {
+          // Operación auxiliar no bloqueante
         }
-        if (error) {
-          lastAdminAuthError = error;
-        }
-      } catch (authEx) {
-        lastAdminAuthError = authEx;
+        localStorage.removeItem('admin_failed_attempts');
+        localStorage.removeItem('admin_tried_passwords');
+        storageService.logAudit('ADMIN', 'LOGIN_ADMIN', 'Acceso Administrador desbloqueado');
+        return { success: true };
+      }
+      if (error) {
+        lastAdminAuthError = error;
       }
     }
 
     if (lastAdminAuthError) {
-      const errMsg = (lastAdminAuthError.message || '').toLowerCase();
-      if (lastAdminAuthError.status === 429 || errMsg.includes('rate limit') || errMsg.includes('too many requests')) {
+      if (isRateLimitAuthError(lastAdminAuthError)) {
         return {
           success: false,
           isLocked: false,
-          message: 'Límite de solicitudes de Supabase Auth alcanzado. Espera unos segundos e intenta nuevamente.'
+          message: RATE_LIMIT_MSG
         };
       }
-      if (errMsg.includes('failed to fetch') || errMsg.includes('networkerror') || errMsg.includes('network request failed')) {
+      if (isNetworkAuthError(lastAdminAuthError)) {
         return {
           success: false,
           isLocked: false,
-          message: 'Error de red al conectar con el servidor. Revisa tu conexión a internet.'
+          message: SERVER_NETWORK_MSG
         };
       }
     }
@@ -357,6 +407,10 @@ export const securityService = {
       return { success: false, message: 'El nuevo PIN debe tener al menos 4 caracteres.' };
     }
 
+    if (isDeviceOffline()) {
+      return { success: false, message: OFFLINE_DEVICE_MSG };
+    }
+
     const clientId = securityService.getClientIdentifier();
 
     try {
@@ -368,6 +422,9 @@ export const securityService = {
       });
 
       if (error) {
+        if (isNetworkAuthError(error)) {
+          return { success: false, message: SERVER_NETWORK_MSG };
+        }
         return { 
           success: false, 
           message: error.message?.includes('function') 
@@ -391,6 +448,9 @@ export const securityService = {
 
       return { success: false, message: data?.message || 'Clave Maestra incorrecta.' };
     } catch (err) {
+      if (isNetworkAuthError(err)) {
+        return { success: false, message: SERVER_NETWORK_MSG };
+      }
       return { success: false, message: `Error de red al procesar recuperación: ${err.message}` };
     }
   },

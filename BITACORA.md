@@ -1,5 +1,13 @@
 # 📜 BITACORA.md — Conta Inovatel
 
+## 📅 Sesión: 11 de Diciembre 2026 — Blindaje de Sync Post-Login y Resiliencia de Red en Auth
+- **Sincronización Zero-Trust (`src/App.jsx`, `src/services/storageService.js`):** Condicionados `syncFromSupabase()`, Realtime y Polling 30s a sesión JWT válida (`getSession()`, preservando sesión local si `getSession()` falla por red); reemplazo de `.single()` por `.maybeSingle()` en `tax_config` (elimina `406`), `Promise.resolve(...)` en `agenda_events` y limpieza de listeners globales en `unsubscribeRealtime()`.
+- **Resiliencia de Red en Login (`src/utils/authNetworkUtils.js`, `src/services/securityService.js`):** Detección de modo offline (`navigator.onLine === false`), clasificación ampliada de errores de red (incluyendo `Load failed` de Safari/iOS PWA y `AuthRetryableFetchError`), 1 reintento automático (800 ms) ante micro-cortes y corte inmediato del bucle de perfiles ante fallos de red/429.
+- **PWA & Pruebas (`public/sw.js`, `scripts/test-auth-resilience.js`, `package.json`):** Service Worker actualizado a `conta-inovatel-v2.11-live` y nueva suite unitaria `test-auth-resilience.js` integrada en `npm test`.
+- **Estado de despliegue:** Pendiente ejecutar `npm run verify` y `npm run deploy` en terminal local (shell del agente bloqueado por error Windows `-1073741502`).
+
+---
+
 ## 📅 Sesión: 27 de Noviembre 2026 — Elevación a Nivel Empresarial 5
 - **Telemetría y Salud Serverless:** Creados `api/health.js`, `api/telemetry-alert.js`, `api/_telemetry.js` (conectado a `audit_logs`, Telegram HTML y Resend con redacción ampliada de secretos y `project` fijado en servidor) y `api/_rate-limiter.js`.
 - **Frontend & Headers:** Conectado `src/components/ErrorBoundary.jsx` a `/api/telemetry-alert`; actualizado `vercel.json` con rewrite `/((?!api/).*)` y `upgrade-insecure-requests;` en CSP.

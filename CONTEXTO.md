@@ -59,7 +59,7 @@ Sistema Web Progresivo (PWA) de alta precisión contable, fiscal y financiera pa
 - **Heartbeat Polling Activo (30s):** Temporizador de fondo que consulta silenciosamente Supabase cada 30 segundos para garantizar que cualquier cambio cruzado entre perfiles (Karla/Edson) se refleje en vivo sin necesidad de F5.
 - **Refresco On-Demand:** Sincronización forzada al cambiar de módulo, navegar entre pestañas o presionar el botón interactivo "Actualizar".
 - **Badge Visual de Sincronización (3s):** Indicador visual interactivo `✓ Sincronizado (HH:MM:SS)` que confirma al usuario el éxito de cada actualización.
-- **Blindaje Anti-Caché & Zero-Touch Hot Reload:** Service Worker `v2.10-live` con estrategia `Network-First` para documentos HTML, cabeceras `Cache-Control: no-cache, no-store, must-revalidate` en `vercel.json`, sondeo cada 15 min / `visibilitychange` / `online` y recarga automática en `controllerchange` (solo tras primera instalación, con guardián anti-loop en `sessionStorage`).
+- **Blindaje Anti-Caché & Zero-Touch Hot Reload:** Service Worker `v2.11-live` con estrategia `Network-First` para documentos HTML, cabeceras `Cache-Control: no-cache, no-store, must-revalidate` en `vercel.json`, sondeo cada 15 min / `visibilitychange` / `online` y recarga automática en `controllerchange` (solo tras primera instalación, con guardián anti-loop en `sessionStorage`).
 - **Foreground / Tab Wakeup:** Listener de `visibilitychange` y `focus` que ejecuta una sincronización silenciosa instantánea al reabrir la app o desbloquear el celular.
 - **Disaster Recovery / Snapshots (ISO 22301):** Módulo de respaldo en 1-clic (`BackupModal.jsx`) y script CLI de restauración verificada `bin/restore-db.js` (`npm run db:restore` con soporte `--dry-run` y `--execute`).
 

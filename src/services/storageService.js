@@ -315,8 +315,30 @@ function notifyDataSynced(detail = {}) {
 // Global Realtime State, Polling & Event Handlers
 let realtimeChannel = null;
 let pollingIntervalId = null;
+let onlineHandlerRef = null;
+let offlineHandlerRef = null;
+let wakeupHandlerRef = null;
 let currentSyncStatus = typeof navigator !== 'undefined' && navigator.onLine ? 'ONLINE_REALTIME' : 'OFFLINE';
 const syncStatusListeners = new Set();
+
+function detachRealtimeWindowListeners() {
+  if (typeof window === 'undefined') return;
+  if (onlineHandlerRef) {
+    window.removeEventListener('online', onlineHandlerRef);
+    onlineHandlerRef = null;
+  }
+  if (offlineHandlerRef) {
+    window.removeEventListener('offline', offlineHandlerRef);
+    offlineHandlerRef = null;
+  }
+  if (wakeupHandlerRef) {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', wakeupHandlerRef);
+    }
+    window.removeEventListener('focus', wakeupHandlerRef);
+    wakeupHandlerRef = null;
+  }
+}
 
 function setSyncStatus(status) {
   currentSyncStatus = status;
@@ -536,19 +558,24 @@ function mapAgendaEventFromSupabase(evt) {
 }
 
 export const storageService = {
-  // Sync on startup from Supabase (Non-Destructive Protection)
+  // Sync on startup from Supabase (Non-Destructive Protection + Zero-Trust Auth Guard)
   syncFromSupabase: async () => {
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        return;
+      }
+
       const [invRes, cliRes, dedRes, depRes, taxRes, cardRes, investRes, otherExpRes, agendaRes] = await Promise.all([
         supabase.from('invoices').select('*'),
         supabase.from('clients').select('*'),
         supabase.from('deductibles').select('*'),
         supabase.from('account_deposits').select('*'),
-        supabase.from('tax_config').select('*').limit(1).single(),
+        supabase.from('tax_config').select('*').limit(1).maybeSingle(),
         supabase.from('card_expenses').select('*'),
         supabase.from('investments').select('*'),
         supabase.from('other_expenses').select('*'),
-        supabase.from('agenda_events').select('*').then(r => r).catch(() => ({ data: null }))
+        Promise.resolve(supabase.from('agenda_events').select('*')).catch(() => ({ data: null }))
       ]);
 
       // 1. Invoices
@@ -750,15 +777,15 @@ export const storageService = {
       }
     };
 
-    window.removeEventListener('online', handleOnline);
-    window.removeEventListener('offline', handleOffline);
-    document.removeEventListener('visibilitychange', handleWakeup);
-    window.removeEventListener('focus', handleWakeup);
+    detachRealtimeWindowListeners();
+    onlineHandlerRef = handleOnline;
+    offlineHandlerRef = handleOffline;
+    wakeupHandlerRef = handleWakeup;
 
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    document.addEventListener('visibilitychange', handleWakeup);
-    window.addEventListener('focus', handleWakeup);
+    window.addEventListener('online', onlineHandlerRef);
+    window.addEventListener('offline', offlineHandlerRef);
+    document.addEventListener('visibilitychange', wakeupHandlerRef);
+    window.addEventListener('focus', wakeupHandlerRef);
 
     if (!navigator.onLine) {
       setSyncStatus('OFFLINE');
@@ -955,6 +982,7 @@ export const storageService = {
   },
 
   unsubscribeRealtime: () => {
+    detachRealtimeWindowListeners();
     if (realtimeChannel) {
       supabase.removeChannel(realtimeChannel);
       realtimeChannel = null;
