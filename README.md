@@ -32,8 +32,8 @@ Sistema web progresivo (PWA) de alta precisión para gestión fiscal, facturaci�
 - Gestión completa de clientes con RFC, régimen y tasa de retención personalizada.
 
 ### 5. 🛡️ Seguridad & Modo Operador
-- **PIN Operador:** `2020` (Acceso de solo lectura / captura segura).
-- **PIN Administrador:** `0808` (Desbloqueo total para módulos financieros, edición y auditoría).
+- **Perfil Operador (`karla@inovatel.mx`):** Acceso de captura segura (PIN gestionado en Supabase Auth).
+- **Perfil Administrador (`edson@inovatel.mx`):** Desbloqueo total para módulos financieros, edición, auditoría y soporte de **Verificación en 2 Pasos (2FA TOTP)**.
 - Bitácora de eventos y detección de accesos no autorizados.
 
 ---

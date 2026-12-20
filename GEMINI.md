@@ -12,8 +12,8 @@ Sistema Web Progresivo (PWA) contable, fiscal y de tesorería de alta precisión
 ## ⚖️ Reglas de Oro Locales (Inquebrantables)
 
 ### 1. 👥 Segregación Absoluta de Perfiles (RBAC Fiscal)
-- **Perfil Karla (Operador - PIN `2020`)**: Captura operativa diaria. Sus depósitos NO alteran métricas maestras ni utilidad real. Módulos de Agenda fiscal, Facturas de Proveedores e Inversiones permanecen estrictamente invisibles/ocultos.
-- **Perfil Edson (Administrador - PIN `0808`)**: Control financiero total. Pregunta interactiva de compras de equipo/servicio. Alimenta gráficos, proyecciones e inversiones.
+- **Perfil Karla (Operador)**: Captura operativa diaria (PIN gestionado en Supabase Auth). Sus depósitos NO alteran métricas maestras ni utilidad real. Módulos de Agenda fiscal, Facturas de Proveedores e Inversiones permanecen estrictamente invisibles/ocultos.
+- **Perfil Edson (Administrador)**: Control financiero total (PIN + 2FA TOTP opcional/recomendado en Supabase Auth). Pregunta interactiva de compras de equipo/servicio. Alimenta gráficos, proyecciones e inversiones.
 - Prohibido filtrar datos de Edson hacia la interfaz o respuestas del perfil Karla.
 
 ### 2. 🧮 Conciliación Fiscal Intocable

@@ -1,19 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Lock, Key, AlertTriangle, Clock, Eye, EyeOff } from 'lucide-react';
 import { securityService } from '../services/securityService';
+import { supabase } from '../services/supabaseClient';
+import MfaChallengeModal from './MfaChallengeModal';
 
-export default function RestrictedModal({ isOpen, onClose, onSuccess, targetModuleName }) {
+export default function RestrictedModal({ isOpen, onClose, onSuccess, onMfaAbort, targetModuleName }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isLocked, setIsLocked] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [remainingMs, setRemainingMs] = useState(0);
+  const [showMfaChallenge, setShowMfaChallenge] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPassword('');
       setErrorMsg('');
+      setShowMfaChallenge(false);
       checkLockState();
     }
   }, [isOpen]);
@@ -56,7 +60,11 @@ export default function RestrictedModal({ isOpen, onClose, onSuccess, targetModu
     try {
       const result = await securityService.validateAdminPass(password);
       if (result.success) {
-        onSuccess();
+        if (result.mfaRequired) {
+          setShowMfaChallenge(true);
+        } else {
+          onSuccess();
+        }
       } else {
         setPassword('');
         if (result.isLocked) {
@@ -193,6 +201,20 @@ export default function RestrictedModal({ isOpen, onClose, onSuccess, targetModu
           )}
         </div>
       </div>
+      <MfaChallengeModal
+        isOpen={showMfaChallenge}
+        onVerified={() => {
+          setShowMfaChallenge(false);
+          onSuccess();
+        }}
+        onCancel={async () => {
+          setShowMfaChallenge(false);
+          setPassword('');
+          await Promise.resolve(supabase.auth.signOut()).catch(() => {});
+          onClose();
+          onMfaAbort?.();
+        }}
+      />
     </div>
   );
 }

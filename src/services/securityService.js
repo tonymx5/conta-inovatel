@@ -3,6 +3,7 @@
 import { storageService } from './storageService';
 import { supabase } from './supabaseClient';
 import { isNetworkAuthError, isRateLimitAuthError } from '../utils/authNetworkUtils';
+import { shouldRequireMfaChallenge } from '../utils/mfaUtils';
 
 export { isNetworkAuthError };
 
@@ -57,6 +58,28 @@ async function signInWithRetry(email, password, retries = 1) {
 }
 
 export const securityService = {
+  // Consulta a Supabase Auth si la sesión actual requiere completar verificación 2FA (AAL2)
+  getMfaRequirement: async () => {
+    if (!supabase?.auth?.mfa) {
+      return { mfaRequired: false, currentLevel: 'aal1', nextLevel: 'aal1' };
+    }
+    try {
+      const [aalRes, factorsRes] = await Promise.all([
+        supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+        supabase.auth.mfa.listFactors()
+      ]);
+      const aalData = aalRes?.data || null;
+      const factorsData = factorsRes?.data || null;
+      return {
+        mfaRequired: shouldRequireMfaChallenge(aalData, factorsData),
+        currentLevel: aalData?.currentLevel || 'aal1',
+        nextLevel: aalData?.nextLevel || 'aal1'
+      };
+    } catch {
+      return { mfaRequired: false, currentLevel: 'aal1', nextLevel: 'aal1' };
+    }
+  },
+
   // Stable client identifier for server-side brute-force lockout RPC
   getClientIdentifier: () => {
     let cid = localStorage.getItem('conta_client_lock_id');
@@ -154,12 +177,15 @@ export const securityService = {
       }
       localStorage.removeItem('admin_failed_attempts');
       localStorage.removeItem('admin_tried_passwords');
+      const mfaState = matchedProfile.role === 'admin'
+        ? await securityService.getMfaRequirement()
+        : { mfaRequired: false };
       storageService.logAudit(
         matchedProfile.role === 'admin' ? 'ADMIN' : 'KARLA',
         'LOGIN_PORTAL',
         `Acceso ${matchedProfile.role === 'admin' ? 'Administrador' : 'Karla'} concedido al portal`
       );
-      return { success: true, role: matchedProfile.role };
+      return { success: true, role: matchedProfile.role, mfaRequired: mfaState.mfaRequired };
     }
 
     // Si hubo error específico de límite de tasa (429) o red, transparentar sin penalizar inmediatamente
@@ -264,8 +290,9 @@ export const securityService = {
         }
         localStorage.removeItem('admin_failed_attempts');
         localStorage.removeItem('admin_tried_passwords');
+        const mfaState = await securityService.getMfaRequirement();
         storageService.logAudit('ADMIN', 'LOGIN_ADMIN', 'Acceso Administrador desbloqueado');
-        return { success: true };
+        return { success: true, mfaRequired: mfaState.mfaRequired };
       }
       if (error) {
         lastAdminAuthError = error;

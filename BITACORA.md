@@ -1,5 +1,13 @@
 # 📜 BITACORA.md — Conta Inovatel
 
+## 📅 Sesión: 20 de Diciembre 2026 — Blindaje 2FA TOTP (MFA Admin) & Higiene de Documentación
+- **Utilidades y Componentes MFA (`src/utils/mfaUtils.js`, `src/components/AdminMfaSetupCard.jsx`, `src/components/MfaChallengeModal.jsx`):** Implementación nativa con `supabase.auth.mfa` (AAL2 TOTP) exclusiva para el perfil Administrador (sin afectar el flujo operativo de Karla). Incluye QR SVG convertido a `data:image/svg+xml` (anti-XSS), copia de clave secreta, verificación de 6 dígitos y desactivación con confirmación + registro en `audit_logs`.
+- **Integración E2E (`src/services/securityService.js`, `src/components/ConfigModal.jsx`, `src/components/LoginGateModal.jsx`, `src/components/RestrictedModal.jsx`, `src/App.jsx`):** Reto 2FA automático al iniciar sesión, al desbloquear módulos restringidos desde Karla y al reanudar una sesión `aal1` con factor verificado (pausando la sincronización hasta validar AAL2).
+- **Higiene de Documentación & Pruebas (`CONTEXTO.md`, `GEMINI.md`, `README.md`, `BITACORA.md`, `scripts/test-auth-resilience.js`):** Eliminadas todas las credenciales literales de `*.md` y agregadas 7 pruebas unitarias para utilidades MFA.
+- **PWA:** Service Worker actualizado a `conta-inovatel-v2.12-live`.
+
+---
+
 ## 📅 Sesión: 11 de Diciembre 2026 — Blindaje de Sync Post-Login y Resiliencia de Red en Auth
 - **Sincronización Zero-Trust (`src/App.jsx`, `src/services/storageService.js`):** Condicionados `syncFromSupabase()`, Realtime y Polling 30s a sesión JWT válida (`getSession()`, preservando sesión local si `getSession()` falla por red); reemplazo de `.single()` por `.maybeSingle()` en `tax_config` (elimina `406`), `Promise.resolve(...)` en `agenda_events` y limpieza de listeners globales en `unsubscribeRealtime()`.
 - **Resiliencia de Red en Login (`src/utils/authNetworkUtils.js`, `src/services/securityService.js`):** Detección de modo offline (`navigator.onLine === false`), clasificación ampliada de errores de red (incluyendo `Load failed` de Safari/iOS PWA y `AuthRetryableFetchError`), 1 reintento automático (800 ms) ante micro-cortes y corte inmediato del bucle de perfiles ante fallos de red/429.
@@ -189,7 +197,7 @@ Ejecutar auditoría profunda (Nivel 2 Compliance + Nivel 3 Sistemas y 5 Procesos
 ## 📅 Sesión: 03 de Noviembre de 2026 — Transición a Supabase Auth Transparente & RLS Zero-Trust (v3.0 Live)
 
 ### 🎯 Objetivo
-Migrar la autenticación de PINs a tokens formales de Supabase Auth sin alterar la experiencia de usuario (Karla introduce PIN `2020` y Edson PIN `0808` / `PulguitA`), cerrando las políticas RLS al rol `anon` y segmentando criptográficamente el acceso a nivel de base de datos sin tocar ni modificar ninguna fila de los datos capturados.
+Migrar la autenticación de PINs a tokens formales de Supabase Auth sin alterar la experiencia de usuario (acceso por PIN individual en Supabase Auth), cerrando las políticas RLS al rol `anon` y segmentando criptográficamente el acceso a nivel de base de datos sin tocar ni modificar ninguna fila de los datos capturados.
 
 ### 🛠️ Acciones Realizadas
 1. **Generación de Script SQL Maestro de Blindaje (`supabase_auth_and_rls_hardening.sql`):**
@@ -199,7 +207,7 @@ Migrar la autenticación de PINs a tokens formales de Supabase Auth sin alterar 
    - Cierre de políticas RLS en las 11 tablas maestras: el rol `anon` queda con 0 permisos; el rol `operator` (Karla) solo tiene acceso a `invoices`, `clients`, y a `account_deposits` donde `profile != 'edson'`; el rol `admin` (Edson) tiene control total.
    - Inclusión de bloque de rollback instantáneo en 1-clic.
 2. **Autenticación Asíncrona Transparente (`src/services/securityService.js`):**
-   - Mapeo de PIN `2020` a `karla@inovatel.mx` y `0808` / `PulguitA` a `edson@inovatel.mx` conectando a `supabase.auth.signInWithPassword`.
+   - Mapeo de PIN de Operador a `karla@inovatel.mx` y de Administrador a `edson@inovatel.mx` conectando a `supabase.auth.signInWithPassword`.
    - Fallback de compatibilidad local seguro en caso de latencia o mientras se ejecuta la migración SQL.
 3. **Modales de Login & Restricción con Estado Asíncrono (`LoginGateModal.jsx`, `RestrictedModal.jsx`):**
    - Transición de `handleSubmit` a flujo asíncrono con feedback visual `isVerifying` ("Verificando sesión segura...").
@@ -215,7 +223,7 @@ Implementar un método sencillo, autónomo y seguro de recuperación y cambio de
 
 ### 🛠️ Acciones Realizadas
 1. **Script SQL de Gestión & Rescate (`supabase_pin_reset_and_recovery.sql`):**
-   - Creación de tabla privada `public.system_auth_recovery` para almacenar el hash bcrypt de la Clave Maestra de Seguridad (`InovatelMaster2026!#`), con RLS hermético y sin exposición a `anon` ni `authenticated`.
+   - Creación de tabla privada `public.system_auth_recovery` para almacenar el hash bcrypt de la Clave Maestra de Seguridad (resguardada únicamente por hash en BD), con RLS hermético y sin exposición a `anon` ni `authenticated`.
    - RPC `public.admin_reset_user_pin`: Permite al perfil Administrador (Edson) restablecer el PIN de Karla (o el propio) en 1-clic con recálculo automático de hash `ContaInovatel_${label}_${pin}#SecureAuth` en `auth.users`.
    - RPC `public.recuperar_pin_con_master_key`: Permite rescatar y reasignar cualquier PIN directamente desde la pantalla de login mediante la Clave Maestra de Seguridad, con protección anti-fuerza bruta ligada a `pin_auth_lockout`.
    - RPC `public.admin_update_master_recovery_key`: Permite a Edson actualizar la Clave Maestra cuando lo requiera.
@@ -225,7 +233,7 @@ Implementar un método sencillo, autónomo y seguro de recuperación y cambio de
    - Mensaje orientativo para Karla indicando que Edson puede restablecer su PIN desde el menú de Configuración.
 3. **Gestión de Accesos en Configuración (`src/components/ConfigModal.jsx`):**
    - Nueva sección "Gestión de Accesos & PINs de Usuarios" exclusiva para el rol Administrador.
-   - Botón directo "⚡ Restablecer a PIN 2020" para Karla.
+   - Botón directo "⚡ Restablecer PIN inicial" para Karla.
    - Formulario para asignar nuevo PIN personalizado a Karla.
    - Formulario para que Edson actualice su propio PIN de Administrador.
    - Formulario para actualizar la Clave Maestra de Seguridad.

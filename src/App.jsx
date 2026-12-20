@@ -4,10 +4,12 @@ import RestrictedModal from './components/RestrictedModal';
 import AuditLogModal from './components/AuditLogModal';
 import SecurityReportModal from './components/SecurityReportModal';
 import LoginGateModal from './components/LoginGateModal';
+import MfaChallengeModal from './components/MfaChallengeModal';
 import ConfigModal from './components/ConfigModal';
 import BackupModal from './components/BackupModal';
 import { FileText, BarChart3, TrendingUp, CreditCard, Users, Settings, Receipt, Calendar } from 'lucide-react';
 import { storageService } from './services/storageService';
+import { securityService } from './services/securityService';
 import { supabase } from './services/supabaseClient';
 import { isNetworkAuthError } from './utils/authNetworkUtils';
 
@@ -44,6 +46,7 @@ export default function App() {
   const initialSession = getInitialSessionState();
   const [userRole, setUserRole] = useState(initialSession.role);
   const [isSessionLocked, setIsSessionLocked] = useState(initialSession.locked);
+  const [showSessionMfaChallenge, setShowSessionMfaChallenge] = useState(false);
 
   useEffect(() => {
     if (isSessionLocked) {
@@ -66,9 +69,19 @@ export default function App() {
 
         if (!session) {
           localStorage.removeItem(SESSION_STORAGE_KEY);
+          setShowSessionMfaChallenge(false);
           setIsSessionLocked(true);
           setUserRole('operator');
           return;
+        }
+
+        if (userRole === 'admin') {
+          const mfaState = await securityService.getMfaRequirement();
+          if (cancelled) return;
+          if (mfaState.mfaRequired) {
+            setShowSessionMfaChallenge(true);
+            return;
+          }
         }
 
         // Initial silent sync with cloud database (Supabase), Realtime listener, and 30s Polling Heartbeat
@@ -87,7 +100,7 @@ export default function App() {
       storageService.stopPolling();
       storageService.unsubscribeRealtime();
     };
-  }, [isSessionLocked]);
+  }, [isSessionLocked, userRole]);
 
   // Timer de Inactividad (10 min sin movimiento -> Log off / Bloqueo)
   useEffect(() => {
@@ -196,6 +209,7 @@ export default function App() {
 
   const handleLockSession = () => {
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    setShowSessionMfaChallenge(false);
     storageService.stopPolling();
     storageService.unsubscribeRealtime();
     Promise.resolve(supabase.auth.signOut()).catch(() => {});
@@ -222,16 +236,27 @@ export default function App() {
         onLoginSuccess={handleLoginSuccess}
       />
 
+      <MfaChallengeModal
+        isOpen={!isSessionLocked && showSessionMfaChallenge}
+        onVerified={() => {
+          setShowSessionMfaChallenge(false);
+          storageService.syncFromSupabase();
+          storageService.initRealtimeSubscription();
+          storageService.startPolling(30000);
+        }}
+        onCancel={handleLockSession}
+      />
+
       {/* Main Application Container with blur & opacity when locked */}
       <div 
         style={{
           minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
-          filter: isSessionLocked ? 'blur(14px)' : 'none',
-          opacity: isSessionLocked ? 0.18 : 1,
-          pointerEvents: isSessionLocked ? 'none' : 'auto',
-          userSelect: isSessionLocked ? 'none' : 'auto',
+          filter: isSessionLocked || showSessionMfaChallenge ? 'blur(14px)' : 'none',
+          opacity: isSessionLocked || showSessionMfaChallenge ? 0.18 : 1,
+          pointerEvents: isSessionLocked || showSessionMfaChallenge ? 'none' : 'auto',
+          userSelect: isSessionLocked || showSessionMfaChallenge ? 'none' : 'auto',
           transition: 'filter 0.4s ease, opacity 0.4s ease'
         }}
       >
@@ -346,6 +371,7 @@ export default function App() {
           isOpen={showRestrictedModal}
           onClose={() => setShowRestrictedModal(false)}
           onSuccess={handleUnlockSuccess}
+          onMfaAbort={handleLockSession}
           targetModuleName={restrictedTargetName}
         />
 

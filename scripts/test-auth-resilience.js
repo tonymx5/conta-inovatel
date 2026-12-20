@@ -1,4 +1,9 @@
 import { isNetworkAuthError, isRateLimitAuthError } from '../src/utils/authNetworkUtils.js';
+import {
+  sanitizeTotpCode,
+  normalizeQrDataUrl,
+  shouldRequireMfaChallenge
+} from '../src/utils/mfaUtils.js';
 
 function assertEqual(actual, expected, testName) {
   if (actual !== expected) {
@@ -71,4 +76,50 @@ assertEqual(
   'Credenciales inválidas NO es rate limit'
 );
 
-console.log('\n🎉 Todas las pruebas de resiliencia de autenticación pasaron.');
+// Utilidades MFA TOTP (2FA Administrador)
+assertEqual(
+  sanitizeTotpCode(' 12-34 5678 '),
+  '123456',
+  'sanitizeTotpCode conserva solo 6 dígitos'
+);
+assertEqual(
+  normalizeQrDataUrl('<svg xmlns="http://www.w3.org/2000/svg"></svg>').startsWith('data:image/svg+xml;charset=utf-8,'),
+  true,
+  'normalizeQrDataUrl convierte SVG crudo a data URI segura'
+);
+assertEqual(
+  normalizeQrDataUrl('data:image/png;base64,abc123'),
+  'data:image/png;base64,abc123',
+  'normalizeQrDataUrl preserva data:image/* existente'
+);
+assertEqual(
+  normalizeQrDataUrl('javascript:alert(1)'),
+  '',
+  'normalizeQrDataUrl bloquea esquemas inseguros (anti-XSS)'
+);
+assertEqual(
+  shouldRequireMfaChallenge(
+    { currentLevel: 'aal1', nextLevel: 'aal2' },
+    { totp: [{ id: 'f1', status: 'verified' }] }
+  ),
+  true,
+  'shouldRequireMfaChallenge exige reto cuando nextLevel=aal2, currentLevel=aal1 y factor verificado'
+);
+assertEqual(
+  shouldRequireMfaChallenge(
+    { currentLevel: 'aal2', nextLevel: 'aal2' },
+    { totp: [{ id: 'f1', status: 'verified' }] }
+  ),
+  false,
+  'shouldRequireMfaChallenge NO exige reto cuando ya está en aal2'
+);
+assertEqual(
+  shouldRequireMfaChallenge(
+    { currentLevel: 'aal1', nextLevel: 'aal2' },
+    { totp: [{ id: 'f1', status: 'unverified' }] }
+  ),
+  false,
+  'shouldRequireMfaChallenge NO exige reto si solo existen factores no verificados'
+);
+
+console.log('\n🎉 Todas las pruebas de resiliencia de autenticación y MFA pasaron.');

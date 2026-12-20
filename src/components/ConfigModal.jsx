@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Settings, CreditCard, Plus, Trash2, Edit3, Check, X, Download, ShieldCheck, KeyRound, UserCheck, RefreshCw, Key, ShieldAlert } from 'lucide-react';
 import { storageService } from '../services/storageService';
 import { securityService } from '../services/securityService';
+import AdminMfaSetupCard from './AdminMfaSetupCard';
 
 export default function ConfigModal({ isOpen, onClose, userRole }) {
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -641,6 +642,9 @@ export default function ConfigModal({ isOpen, onClose, userRole }) {
                   </form>
                 </div>
               </div>
+
+              {/* 4. Verificación en 2 Pasos (2FA / TOTP) para Administrador */}
+              <AdminMfaSetupCard />
             </div>
           )}
 

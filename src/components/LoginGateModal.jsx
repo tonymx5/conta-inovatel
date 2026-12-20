@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Key, AlertTriangle, Clock, ArrowRight, ArrowLeft, ShieldCheck, CheckCircle2, UserCheck, Eye, EyeOff } from 'lucide-react';
 import { securityService } from '../services/securityService';
+import { supabase } from '../services/supabaseClient';
+import MfaChallengeModal from './MfaChallengeModal';
 
 export default function LoginGateModal({ isOpen, onLoginSuccess }) {
   const [password, setPassword] = useState('');
@@ -9,6 +11,7 @@ export default function LoginGateModal({ isOpen, onLoginSuccess }) {
   const [isLocked, setIsLocked] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [remainingMs, setRemainingMs] = useState(0);
+  const [pendingMfaRole, setPendingMfaRole] = useState(null);
 
   // Estados de Recuperación de PIN (Opción 1)
   const [showRecovery, setShowRecovery] = useState(false);
@@ -25,6 +28,7 @@ export default function LoginGateModal({ isOpen, onLoginSuccess }) {
     if (isOpen) {
       setPassword('');
       setErrorMsg('');
+      setPendingMfaRole(null);
       setShowRecovery(false);
       resetRecoveryForm();
       checkLockState();
@@ -78,7 +82,11 @@ export default function LoginGateModal({ isOpen, onLoginSuccess }) {
     try {
       const result = await securityService.validateLoginPass(password);
       if (result.success) {
-        onLoginSuccess(result.role);
+        if (result.mfaRequired) {
+          setPendingMfaRole(result.role);
+        } else {
+          onLoginSuccess(result.role);
+        }
       } else {
         setPassword('');
         if (result.isLocked) {
@@ -131,7 +139,11 @@ export default function LoginGateModal({ isOpen, onLoginSuccess }) {
           try {
             const autoLog = await securityService.validateLoginPass(resolvedPin);
             if (autoLog.success) {
-              onLoginSuccess(autoLog.role);
+              if (autoLog.mfaRequired) {
+                setPendingMfaRole(autoLog.role);
+              } else {
+                onLoginSuccess(autoLog.role);
+              }
             } else {
               setErrorMsg(autoLog.message || 'PIN actualizado. Introduce tu nueva contraseña para ingresar.');
             }
@@ -614,6 +626,22 @@ export default function LoginGateModal({ isOpen, onLoginSuccess }) {
           </form>
         )}
       </div>
+
+      <MfaChallengeModal
+        isOpen={Boolean(pendingMfaRole)}
+        onVerified={() => {
+          const verifiedRole = pendingMfaRole;
+          setPendingMfaRole(null);
+          if (verifiedRole) {
+            onLoginSuccess(verifiedRole);
+          }
+        }}
+        onCancel={async () => {
+          setPendingMfaRole(null);
+          setPassword('');
+          await Promise.resolve(supabase.auth.signOut()).catch(() => {});
+        }}
+      />
     </div>
   );
 }

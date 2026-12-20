@@ -11,7 +11,8 @@ Sistema Web Progresivo (PWA) de alta precisión contable, fiscal y financiera pa
 
 ## 👥 Arquitectura de Perfiles, Segregación de Datos & Supabase Auth Zero-Trust
 
-- **Gatekeeper Visual:** En la interfaz, los usuarios mantienen su flujo tradicional con PIN simple (Karla: `2020`, Edson: `0808` / `PulguitA`).
+- **Gatekeeper Visual:** En la interfaz, los usuarios mantienen su flujo tradicional con PIN individual (gestionado de forma segura en Supabase Auth; nunca documentar PINs literales en el repositorio).
+- **Verificación en 2 Pasos (MFA TOTP para Administrador):** Desde `ConfigModal.jsx` (`AdminMfaSetupCard.jsx`), el perfil Administrador puede activar 2FA con Google Authenticator, Authy o Microsoft Authenticator (`supabase.auth.mfa` AAL2), exigido en login (`LoginGateModal`), desbloqueo restringido (`RestrictedModal`) y reanudación de sesión (`App.jsx`). No afecta el flujo operativo de Karla.
 - **Autenticación en Servidor (Supabase Auth):** Internamente, el PIN se mapea a identidades de Supabase Auth (`karla@inovatel.mx` y `edson@inovatel.mx`), adquiriendo tokens JWT firmados criptográficamente.
 - **Políticas RLS en Base de Datos:**
   - El rol `anon` no tiene acceso directo a ninguna de las 11 tablas.
@@ -20,14 +21,14 @@ Sistema Web Progresivo (PWA) de alta precisión contable, fiscal y financiera pa
   - La fuerza bruta está blindada tanto en cliente como en base de datos (`public.pin_auth_lockout` con 5 minutos de enfriamiento).
 - **Recuperación y Reseteo Autónomo de PINs:**
   - En caso de olvido de credenciales, el sistema no depende de correos salientes ni de configuraciones SMTP frágiles.
-  - **Karla (Operadora):** Edson puede restablecer su PIN a `2020` o asignarle uno nuevo en 1-clic desde `ConfigModal.jsx` (`admin_reset_user_pin`).
+  - **Karla (Operadora):** Edson puede restablecer su PIN inicial o asignarle uno nuevo en 1-clic desde `ConfigModal.jsx` (`admin_reset_user_pin`).
   - **Login Gate (Rescate & Visibilidad):** Enlace "¿Olvidaste tu contraseña o PIN?" que valida la **Clave Maestra de Seguridad** en Supabase (`recuperar_pin_con_master_key`) con protección anti-fuerza bruta. Incluye toggle interactivo para ver/ocultar contraseña (`Eye`/`EyeOff`), protección contra autocompletado engañoso de navegadores (`autoComplete="off"`) y manejo granular de errores de autenticación/red.
   - **CLI de Emergencia:** Comando de terminal `npm run reset-pin -- --user <edson|karla> --pin <nuevo_pin>`.
 
 | Perfil | Rol / Permisos | Tarjeta 3 (Depósitos) | Métricas & Inversiones / Agenda |
 | :--- | :--- | :--- | :--- |
-| **Karla / Operador** | Captura operativa diaria. PIN: `2020` (`karla@inovatel.mx`) | Depósitos estándar brutos (sin compra de equipos). | **Desvinculado 100%**. Sus depósitos no alteran métricas. **Agenda, Fact Prov e Inversiones**: Ocultos/Invisibles en desktop y móvil. Bloqueados por RLS en BD. |
-| **Edson / Administrador** | Control financiero total. PIN: `0808` (`edson@inovatel.mx`) | Pregunta interactiva: *"¿Depósito para compra equipo/servicio?"*. Deduce el monto de compra y calcula el **Remanente Real en Cuenta**. | **Vinculado 100%**. Alimenta gráficos y Bot IA. **Agenda, Fact Prov e Inversiones**: Acceso Total. |
+| **Karla / Operador** | Captura operativa diaria (`karla@inovatel.mx`, PIN en Supabase Auth) | Depósitos estándar brutos (sin compra de equipos). | **Desvinculado 100%**. Sus depósitos no alteran métricas. **Agenda, Fact Prov e Inversiones**: Ocultos/Invisibles en desktop y móvil. Bloqueados por RLS en BD. |
+| **Edson / Administrador** | Control financiero total (`edson@inovatel.mx`, PIN + 2FA TOTP en Supabase Auth) | Pregunta interactiva: *"¿Depósito para compra equipo/servicio?"*. Deduce el monto de compra y calcula el **Remanente Real en Cuenta**. | **Vinculado 100%**. Alimenta gráficos y Bot IA. **Agenda, Fact Prov e Inversiones**: Acceso Total. |
 
 ## 🧮 Fórmulas y Conciliación Fiscal Clave
 - **Ingreso Total Facturas:** $\sum (\text{Base Neta} + \text{IVA Trasladado} - \text{Retención ISR 1.25\%})$
