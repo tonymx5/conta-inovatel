@@ -4,7 +4,8 @@
 - **Utilidades y Componentes MFA (`src/utils/mfaUtils.js`, `src/components/AdminMfaSetupCard.jsx`, `src/components/MfaChallengeModal.jsx`):** Implementación nativa con `supabase.auth.mfa` (AAL2 TOTP) exclusiva para el perfil Administrador (sin afectar el flujo operativo de Karla). Incluye QR SVG convertido a `data:image/svg+xml` (anti-XSS), copia de clave secreta, verificación de 6 dígitos y desactivación con confirmación + registro en `audit_logs`.
 - **Integración E2E (`src/services/securityService.js`, `src/components/ConfigModal.jsx`, `src/components/LoginGateModal.jsx`, `src/components/RestrictedModal.jsx`, `src/App.jsx`):** Reto 2FA automático al iniciar sesión, al desbloquear módulos restringidos desde Karla y al reanudar una sesión `aal1` con factor verificado (pausando la sincronización hasta validar AAL2).
 - **Higiene de Documentación & Pruebas (`CONTEXTO.md`, `GEMINI.md`, `README.md`, `BITACORA.md`, `scripts/test-auth-resilience.js`):** Eliminadas todas las credenciales literales de `*.md` y agregadas 7 pruebas unitarias para utilidades MFA.
-- **PWA:** Service Worker actualizado a `conta-inovatel-v2.12-live`.
+- **Seguridad de Dependencias (`package-lock.json`, commit `8c890be`):** Actualizado `fast-xml-parser` a `5.12.1` vía `npm audit fix` (`npm audit --omit=dev`: `0` vulnerabilidades) y validado parseo CFDI 4.0.
+- **PWA & Despliegue:** Service Worker actualizado a `conta-inovatel-v2.12-live`, commits `88d95f4` y `8c890be` en `origin/main` (https://conta.inovatel.mx HTTP 200, `/api/health` OK).
 
 ---
 
