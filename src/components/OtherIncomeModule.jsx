@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { DollarSign, Plus, Trash2, Edit3, Wallet } from 'lucide-react';
 import { storageService } from '../services/storageService';
-import { formatDate } from '../utils/dateFormatter';
+import { formatDate, getLocalDateISO } from '../utils/dateFormatter';
 
 export default function OtherIncomeModule({ userRole }) {
   const [items, setItems] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     concept: '',
     amount: '',
     paymentMethod: 'Efectivo'
@@ -66,7 +66,7 @@ export default function OtherIncomeModule({ userRole }) {
   const resetForm = () => {
     setEditingId(null);
     setFormData({
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalDateISO(),
       concept: '',
       amount: '',
       paymentMethod: 'Efectivo'

@@ -3,7 +3,7 @@ import { Receipt, UploadCloud, Trash2, Sparkles, Calendar, RotateCcw, ShieldChec
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { storageService } from '../services/storageService';
 import { ocrService } from '../services/ocrService';
-import { formatDate, MONTH_NAMES } from '../utils/dateFormatter';
+import { formatDate, getLocalDateISO, MONTH_NAMES } from '../utils/dateFormatter';
 import { getInvoiceFinancials, getInvoiceEffectivePeriod } from '../utils/invoicePaymentUtils';
 import { buildMonthlyProviderAndIncomeSummary } from '../utils/monthlyForecastUtils';
 
@@ -41,7 +41,7 @@ export default function ProviderDeductionsModule({ userRole }) {
     providerName: '',
     rfc: '',
     invoiceNo: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     ivaRate: 16,
     subtotal: '',
     ivaTotal: '',
@@ -82,7 +82,7 @@ export default function ProviderDeductionsModule({ userRole }) {
     if (result.success) {
       const defaultDate = selectedMonth !== 'ALL' && selectedYear !== 'ALL' 
         ? `${selectedYear}-${selectedMonth}-01` 
-        : (result.date || new Date().toISOString().split('T')[0]);
+        : (result.date || getLocalDateISO());
 
       // Determine detected IVA rate
       let detectedRate = 16;
@@ -174,12 +174,12 @@ export default function ProviderDeductionsModule({ userRole }) {
       providerName: d.providerName || '',
       rfc: d.rfc || '',
       invoiceNo: d.invoiceNo || '',
-      date: d.date || new Date().toISOString().split('T')[0],
+      date: d.date || getLocalDateISO(),
       ivaRate: rate,
       subtotal: d.subtotal !== undefined ? d.subtotal.toString() : '',
       ivaTotal: d.ivaTotal !== undefined ? d.ivaTotal.toString() : '',
       total: d.total !== undefined ? d.total.toString() : '',
-      sector: d.sector || 'Trabajo',
+      sector: d.sector || d.category || 'Trabajo',
       fileName: d.fileName || '',
       fileType: d.fileType || 'pdf'
     });
@@ -201,6 +201,7 @@ export default function ProviderDeductionsModule({ userRole }) {
       subtotal,
       ivaTotal,
       total,
+      category: formData.sector,
       sector: formData.sector,
       fileName: formData.fileName || 'documento_proveedor.pdf',
       fileUrl: formData.fileUrl || undefined,
@@ -225,7 +226,7 @@ export default function ProviderDeductionsModule({ userRole }) {
     setEditingId(null);
     const defaultDate = selectedMonth !== 'ALL' && selectedYear !== 'ALL'
       ? `${selectedYear}-${selectedMonth}-01`
-      : new Date().toISOString().split('T')[0];
+      : getLocalDateISO();
 
     setFormData({
       providerName: '',
@@ -739,7 +740,7 @@ export default function ProviderDeductionsModule({ userRole }) {
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <span className="badge badge-indigo" style={{ fontSize: '0.72rem' }}>
-                      <Tag size={12} /> {d.sector || 'Trabajo'}
+                      <Tag size={12} /> {d.sector || d.category || 'Trabajo'}
                     </span>
                   </td>
                   <td style={{ whiteSpace: 'nowrap', fontWeight: '600', color: '#475569', textAlign: 'right' }}>

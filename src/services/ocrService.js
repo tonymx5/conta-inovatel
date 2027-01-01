@@ -2,6 +2,7 @@
 
 import { XMLParser } from 'fast-xml-parser';
 import * as pdfjsLib from 'pdfjs-dist';
+import { getLocalDateISO } from '../utils/dateFormatter.js';
 
 // Configure PDF.js worker
 if (typeof window !== 'undefined') {
@@ -91,7 +92,7 @@ function parseInvoiceText(text) {
   }
 
   // 4. Detect Date (YYYY-MM-DD or DD/MM/YYYY)
-  let date = new Date().toISOString().split('T')[0];
+  let date = getLocalDateISO();
   const dateMatchIso = text.match(/\b(202\d[-/.](?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01]))\b/);
   const dateMatchLat = text.match(/\b((?:0[1-9]|[12]\d|3[01])[-/.](?:0[1-9]|1[0-2])[-/.](?:202\d))\b/);
   
@@ -277,7 +278,7 @@ export const ocrService = {
         clientName: receptor['@_Nombre'] || 'CLIENTE SAT',
         rfc: rfcReceptor || 'XAXX010101000',
         folio,
-        date: (comprobante['@_Fecha'] || '').split('T')[0] || new Date().toISOString().split('T')[0],
+        date: (comprobante['@_Fecha'] || '').split('T')[0] || getLocalDateISO(),
         paymentMethod,
         subtotal: parseFloat(subtotal.toFixed(2)),
         discount: parseFloat(discount.toFixed(2)),
@@ -330,7 +331,7 @@ export const ocrService = {
         providerName: emisor['@_Nombre'] || 'PROVEEDOR SAT',
         rfc: emisor['@_Rfc'] || 'RFC_DESCONOCIDO',
         invoiceNo: comprobante['@_Folio'] || comprobante['@_Serie'] ? `${comprobante['@_Serie'] || ''}-${comprobante['@_Folio'] || ''}` : 'XML-' + Math.floor(1000 + Math.random() * 9000),
-        date: (comprobante['@_Fecha'] || '').split('T')[0] || new Date().toISOString().split('T')[0],
+        date: (comprobante['@_Fecha'] || '').split('T')[0] || getLocalDateISO(),
         subtotal,
         ivaTotal: ivaTotal || parseFloat((total - subtotal).toFixed(2)),
         total
@@ -405,7 +406,7 @@ export const ocrService = {
         providerName: 'PROVEEDOR (' + file.name.replace(/\.[^/.]+$/, '') + ')',
         rfc: 'XAXX010101000',
         invoiceNo: 'DOC-' + Math.floor(1000 + Math.random() * 9000),
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalDateISO(),
         subtotal: 0,
         ivaTotal: 0,
         total: 0,

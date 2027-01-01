@@ -18,7 +18,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { storageService } from '../services/storageService';
-import { formatDate, MONTH_NAMES } from '../utils/dateFormatter';
+import { formatDate, getLocalDateISO, MONTH_NAMES } from '../utils/dateFormatter';
 
 const WEEKDAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
@@ -42,7 +42,7 @@ const COLOR_THEMES = [
 export default function AgendaModule({ userRole = 'admin' }) {
   const [events, setEvents] = useState([]);
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDateStr, setSelectedDateStr] = useState(() => new Date().toISOString().split('T')[0]);
+  const [selectedDateStr, setSelectedDateStr] = useState(() => getLocalDateISO());
   const [viewMode, setViewMode] = useState('month'); // 'month' | 'week' | 'day' | 'agenda'
   
   // Modal & Form State
@@ -54,10 +54,11 @@ export default function AgendaModule({ userRole = 'admin' }) {
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     time: '12:00 PM',
     category: 'fiscal',
-    colorTheme: 'blue'
+    colorTheme: 'blue',
+    completed: false
   });
 
   useEffect(() => {
@@ -91,14 +92,15 @@ export default function AgendaModule({ userRole = 'admin' }) {
   const handleToday = () => {
     const today = new Date();
     setCurrentDate(today);
-    setSelectedDateStr(today.toISOString().split('T')[0]);
+    setSelectedDateStr(getLocalDateISO(today));
   };
 
   // Form Submit (Save / Edit)
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.title.trim()) return;
 
+    const existingEvent = editingId ? events.find(ev => ev.id === editingId) : null;
     const itemToSave = {
       id: editingId || undefined,
       title: formData.title.trim(),
@@ -107,10 +109,10 @@ export default function AgendaModule({ userRole = 'admin' }) {
       time: formData.time || '12:00 PM',
       category: formData.category,
       colorTheme: formData.colorTheme,
-      completed: false
+      completed: existingEvent ? !!existingEvent.completed : !!formData.completed
     };
 
-    const updated = storageService.saveAgendaEvent(itemToSave, userRole === 'admin' ? 'edson' : 'karla');
+    const updated = await storageService.saveAgendaEvent(itemToSave, userRole === 'admin' ? 'edson' : 'karla');
     setEvents(updated);
     setShowModal(false);
     resetForm();
@@ -121,23 +123,24 @@ export default function AgendaModule({ userRole = 'admin' }) {
     setFormData({
       title: evt.title || '',
       description: evt.description || '',
-      date: evt.date || new Date().toISOString().split('T')[0],
+      date: evt.date || getLocalDateISO(),
       time: evt.time || '12:00 PM',
       category: evt.category || 'general',
-      colorTheme: evt.colorTheme || 'blue'
+      colorTheme: evt.colorTheme || 'blue',
+      completed: !!evt.completed
     });
     setShowModal(true);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm('¿Confirmas que deseas eliminar este evento de la agenda?')) {
-      const updated = storageService.deleteAgendaEvent(id, userRole === 'admin' ? 'edson' : 'karla');
+      const updated = await storageService.deleteAgendaEvent(id, userRole === 'admin' ? 'edson' : 'karla');
       setEvents(updated);
     }
   };
 
-  const handleToggleStatus = (id) => {
-    const updated = storageService.toggleAgendaEventStatus(id, userRole === 'admin' ? 'edson' : 'karla');
+  const handleToggleStatus = async (id) => {
+    const updated = await storageService.toggleAgendaEventStatus(id, userRole === 'admin' ? 'edson' : 'karla');
     setEvents(updated);
   };
 
@@ -146,10 +149,11 @@ export default function AgendaModule({ userRole = 'admin' }) {
     setFormData({
       title: '',
       description: '',
-      date: selectedDateStr || new Date().toISOString().split('T')[0],
+      date: selectedDateStr || getLocalDateISO(),
       time: '12:00 PM',
       category: 'fiscal',
-      colorTheme: 'blue'
+      colorTheme: 'blue',
+      completed: false
     });
   };
 
@@ -178,7 +182,7 @@ export default function AgendaModule({ userRole = 'admin' }) {
     for (let i = firstDayIndex - 1; i >= 0; i--) {
       const dayNum = totalDaysInPrevMonth - i;
       const prevDate = new Date(year, month - 1, dayNum);
-      const dateStr = prevDate.toISOString().split('T')[0];
+      const dateStr = getLocalDateISO(prevDate);
       days.push({
         dayNum,
         dateStr,
@@ -200,7 +204,7 @@ export default function AgendaModule({ userRole = 'admin' }) {
     const remaining = (7 - (days.length % 7)) % 7;
     for (let j = 1; j <= remaining; j++) {
       const nextDate = new Date(year, month + 1, j);
-      const dateStr = nextDate.toISOString().split('T')[0];
+      const dateStr = getLocalDateISO(nextDate);
       days.push({
         dayNum: j,
         dateStr,
@@ -227,12 +231,12 @@ export default function AgendaModule({ userRole = 'admin' }) {
     for (let i = 0; i < 7; i++) {
       const d = new Date(sunday);
       d.setDate(sunday.getDate() + i);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = getLocalDateISO(d);
       week.push({
         dayName: WEEKDAYS[i],
         dayNum: d.getDate(),
         dateStr,
-        isToday: dateStr === new Date().toISOString().split('T')[0],
+        isToday: dateStr === getLocalDateISO(),
         isSelected: dateStr === selectedDateStr
       });
     }
@@ -406,7 +410,7 @@ export default function AgendaModule({ userRole = 'admin' }) {
               {calendarDays.map((day, idx) => {
                 const dayEvents = events.filter(e => e.date === day.dateStr);
                 const isSelected = day.dateStr === selectedDateStr;
-                const isToday = day.dateStr === new Date().toISOString().split('T')[0];
+                const isToday = day.dateStr === getLocalDateISO();
 
                 return (
                   <div
@@ -667,7 +671,7 @@ export default function AgendaModule({ userRole = 'admin' }) {
                 onClick={() => {
                   const d = new Date(selectedDateStr + 'T12:00:00');
                   d.setDate(d.getDate() - 1);
-                  setSelectedDateStr(d.toISOString().split('T')[0]);
+                  setSelectedDateStr(getLocalDateISO(d));
                 }}
                 className="btn-icon"
                 style={{ background: 'rgba(241, 245, 249, 0.8)', border: 'none', borderRadius: '50%', padding: '0.45rem', cursor: 'pointer' }}
@@ -684,7 +688,7 @@ export default function AgendaModule({ userRole = 'admin' }) {
                 onClick={() => {
                   const d = new Date(selectedDateStr + 'T12:00:00');
                   d.setDate(d.getDate() + 1);
-                  setSelectedDateStr(d.toISOString().split('T')[0]);
+                  setSelectedDateStr(getLocalDateISO(d));
                 }}
                 className="btn-icon"
                 style={{ background: 'rgba(241, 245, 249, 0.8)', border: 'none', borderRadius: '50%', padding: '0.45rem', cursor: 'pointer' }}

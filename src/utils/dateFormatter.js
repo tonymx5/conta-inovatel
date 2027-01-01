@@ -11,6 +11,21 @@ export const SHORT_MONTH_NAMES = [
 ];
 
 /**
+ * Returns local calendar date in YYYY-MM-DD format (avoids UTC day rollover after 16:00-18:00 MX).
+ * @param {Date} [dateInput=new Date()]
+ * @returns {string}
+ */
+export function getLocalDateISO(dateInput = new Date()) {
+  const d = dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+    ? dateInput
+    : new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Formats a date string or Date object into "DD/Mes/YYYY" (e.g. "08/Enero/2024")
  * @param {string|Date} dateInput 
  * @param {boolean} includeTime 

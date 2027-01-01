@@ -25,6 +25,7 @@ import AgendaModule from './components/AgendaModule';
 
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 Minutos
 const SESSION_STORAGE_KEY = 'conta_active_session';
+const ADMIN_ONLY_TABS = ['agenda', 'other_income', 'provider_deductions', 'expenses', 'analytics', 'investments'];
 
 const getInitialSessionState = () => {
   try {
@@ -145,6 +146,7 @@ export default function App() {
             Promise.resolve(supabase.auth.signOut()).catch(() => {});
             setIsSessionLocked(true);
             setUserRole('operator');
+            setActiveTab(prev => (ADMIN_ONLY_TABS.includes(prev) ? 'invoices' : prev));
             storageService.logAudit('SISTEMA', 'CIERRE_SESION_INACTIVIDAD', 'Sesión cerrada por 10 min de inactividad');
           }
         } else {
@@ -152,6 +154,7 @@ export default function App() {
           storageService.unsubscribeRealtime();
           setIsSessionLocked(true);
           setUserRole('operator');
+          setActiveTab(prev => (ADMIN_ONLY_TABS.includes(prev) ? 'invoices' : prev));
         }
       } catch (e) {
         console.error('Error in inactivity check:', e);
@@ -196,7 +199,7 @@ export default function App() {
 
   const handleLoginSuccess = (role) => {
     setUserRole(role);
-    if (role !== 'admin' && (activeTab === 'agenda' || activeTab === 'provider_deductions' || activeTab === 'investments')) {
+    if (role !== 'admin' && ADMIN_ONLY_TABS.includes(activeTab)) {
       setActiveTab('invoices');
     }
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
@@ -215,7 +218,7 @@ export default function App() {
     Promise.resolve(supabase.auth.signOut()).catch(() => {});
     setIsSessionLocked(true);
     setUserRole('operator');
-    if (activeTab === 'agenda' || activeTab === 'provider_deductions' || activeTab === 'investments') {
+    if (ADMIN_ONLY_TABS.includes(activeTab)) {
       setActiveTab('invoices');
     }
   };
@@ -277,11 +280,11 @@ export default function App() {
         <main style={{ flex: 1, padding: '1.25rem', maxWidth: '1440px', margin: '0 auto', width: '100%' }}>
           {activeTab === 'invoices' && <InvoicesModule userRole={userRole} />}
           {activeTab === 'agenda' && userRole === 'admin' && <AgendaModule userRole={userRole} />}
-          {activeTab === 'other_income' && <OtherIncomeModule userRole={userRole} />}
+          {activeTab === 'other_income' && userRole === 'admin' && <OtherIncomeModule userRole={userRole} />}
           {activeTab === 'provider_deductions' && userRole === 'admin' && <ProviderDeductionsModule userRole={userRole} />}
           {activeTab === 'clients' && <ClientsModule userRole={userRole} />}
-          {activeTab === 'expenses' && <ExpensesModule userRole={userRole} />}
-          {activeTab === 'analytics' && <AnalyticsModule userRole={userRole} />}
+          {activeTab === 'expenses' && userRole === 'admin' && <ExpensesModule userRole={userRole} />}
+          {activeTab === 'analytics' && userRole === 'admin' && <AnalyticsModule userRole={userRole} />}
           {activeTab === 'investments' && userRole === 'admin' && <InvestmentsModule userRole={userRole} />}
         </main>
 

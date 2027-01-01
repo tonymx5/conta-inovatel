@@ -4,7 +4,7 @@ import {
   ShieldCheck, Zap, ExternalLink, AlertTriangle 
 } from 'lucide-react';
 import { storageService } from '../services/storageService';
-import { formatDate } from '../utils/dateFormatter';
+import { formatDate, getLocalDateISO } from '../utils/dateFormatter';
 import { getInvoiceFinancials } from '../utils/invoicePaymentUtils';
 
 export default function InvestmentsModule({ userRole }) {
@@ -14,7 +14,7 @@ export default function InvestmentsModule({ userRole }) {
   const [otherIncome, setOtherIncome] = useState([]);
   const [cardExpenses, setCardExpenses] = useState([]);
   const [deposits, setDeposits] = useState([]);
-  const [taxConfig, setTaxConfig] = useState({ isrEstimatedRate: 1.25 });
+  const [taxConfig, setTaxConfig] = useState({ isrEstimatedRate: 2.5 });
   const [editingId, setEditingId] = useState(null);
 
   // Bot Chat State
@@ -33,7 +33,7 @@ export default function InvestmentsModule({ userRole }) {
     category: 'Renta Fija',
     amountInvested: '',
     expectedYieldPct: '10.0',
-    startDate: new Date().toISOString().split('T')[0]
+    startDate: getLocalDateISO()
   });
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function InvestmentsModule({ userRole }) {
     setOtherIncome(storageService.getOtherIncome ? storageService.getOtherIncome() : []);
     setCardExpenses(storageService.getCardExpenses ? storageService.getCardExpenses() : []);
     setDeposits(storageService.getAccountDeposits ? storageService.getAccountDeposits() : []);
-    setTaxConfig(storageService.getTaxConfig ? storageService.getTaxConfig() : { isrEstimatedRate: 1.25 });
+    setTaxConfig(storageService.getTaxConfig ? storageService.getTaxConfig() : { isrEstimatedRate: 2.5 });
   };
 
   const invoiceMetrics = invoices.reduce((acc, inv) => {
@@ -88,7 +88,9 @@ export default function InvestmentsModule({ userRole }) {
 
   const totalSubtotal = invoiceMetrics.subtotal;
   const totalIsrRetenido = invoiceMetrics.isr;
-  const isrEstimadoBruto = totalSubtotal * ((parseFloat(taxConfig.isrEstimatedRate) || 1.25) / 100);
+  const parsedIsrRate = parseFloat(taxConfig.isrEstimatedRate);
+  const effectiveIsrRate = Number.isFinite(parsedIsrRate) ? parsedIsrRate : 2.5;
+  const isrEstimadoBruto = totalSubtotal * (effectiveIsrRate / 100);
   const isrEstimadoSat = Math.max(0, isrEstimadoBruto - totalIsrRetenido);
   const totalReservaSat = parseFloat((ivaNetoSat + isrEstimadoSat).toFixed(2));
   const isReservaSatCubierta = baseCalculoUtilidad >= totalReservaSat;
@@ -106,12 +108,12 @@ export default function InvestmentsModule({ userRole }) {
       category: 'Renta Fija',
       amountInvested: amt > 0 ? amt : '1000',
       expectedYieldPct: suggestedRate || '11.0',
-      startDate: new Date().toISOString().split('T')[0]
+      startDate: getLocalDateISO()
     });
     setShowModal(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const itemToSave = {
       id: editingId || undefined,
@@ -122,7 +124,7 @@ export default function InvestmentsModule({ userRole }) {
       startDate: formData.startDate
     };
 
-    const updated = storageService.saveInvestment(itemToSave, userRole === 'admin' ? 'ADMIN' : 'KARLA');
+    const updated = await storageService.saveInvestment(itemToSave, userRole === 'admin' ? 'ADMIN' : 'KARLA');
     setInvestments(updated);
     setShowModal(false);
     resetForm();
@@ -135,14 +137,14 @@ export default function InvestmentsModule({ userRole }) {
       category: inv.category || 'Renta Fija',
       amountInvested: inv.amountInvested.toString(),
       expectedYieldPct: inv.expectedYieldPct !== undefined ? inv.expectedYieldPct.toString() : '10.0',
-      startDate: inv.startDate || new Date().toISOString().split('T')[0]
+      startDate: inv.startDate || getLocalDateISO()
     });
     setShowModal(true);
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm('¿Eliminar este registro de inversión?')) {
-      const updated = storageService.deleteInvestment(id, userRole === 'admin' ? 'ADMIN' : 'KARLA');
+      const updated = await storageService.deleteInvestment(id, userRole === 'admin' ? 'ADMIN' : 'KARLA');
       setInvestments(updated);
     }
   };
@@ -154,7 +156,7 @@ export default function InvestmentsModule({ userRole }) {
       category: 'Renta Fija',
       amountInvested: '',
       expectedYieldPct: '10.0',
-      startDate: new Date().toISOString().split('T')[0]
+      startDate: getLocalDateISO()
     });
   };
 

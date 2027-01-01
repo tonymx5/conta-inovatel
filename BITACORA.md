@@ -1,5 +1,14 @@
 # 📜 BITACORA.md — Conta Inovatel
 
+## 📅 Sesión: 31 de Diciembre 2026 — Auditoría Funcional Integral (`AUDITA FUNCIONALIDAD` → `EJECUTA` → `CALIFICA`)
+- **Fechas Locales (`src/utils/dateFormatter.js`, `src/services/ocrService.js`, `src/services/storageService.js`, módulos UI):** Agregada `getLocalDateISO()` eliminando el uso de `new Date().toISOString().split('T')[0]` en formularios y filtros para evitar el brinco de día tras las 16:00–18:00 MX. Agregada suite unitaria `scripts/test-date-formatter.js` en `npm test`.
+- **RBAC en Render y Sesión (`src/App.jsx`):** Definido `ADMIN_ONLY_TABS` (`agenda`, `other_income`, `provider_deductions`, `expenses`, `analytics`, `investments`) protegiendo tanto `<main>` como los cierres/redirecciones por login, lock e inactividad.
+- **Mutaciones `async/await` & Estado (`ExpensesModule.jsx`, `InvestmentsModule.jsx`, `AgendaModule.jsx`):** Agregado `await` en todas las llamadas asíncronas de `storageService`, preservado el estado `completed` al editar eventos de agenda y validada la tasa `isrEstimatedRate` con `Number.isFinite` para soportar `0%` sin caer al fallback `2.5`.
+- **Sincronización y Categorías (`src/services/storageService.js`, `ProviderDeductionsModule.jsx`, `InvoicesModule.jsx`):** `deductibles` y `other_expenses` usan la nube como fuente de verdad evitando resurrección de borrados; `category`/`sector` sincronizados bidireccionalmente; `getBankAccounts`/`getCardExpenses` dejan de reinyectar mocks en cada lectura; `rolledOverPendingInView` filtra explícitamente `PENDIENTE`/`PARCIAL`.
+- **Gobernanza & PWA (`GEMINI.md`, `public/sw.js`):** Documentada regla local de fechas locales, `await` y `ADMIN_ONLY_TABS`; Service Worker actualizado a `conta-inovatel-v2.17-live`.
+
+---
+
 ## 📅 Sesión: 31 de Diciembre 2026 — Método de Pago SAT (PUE/PPD) y Recorrido Mensual de Facturas
 - **Base de Datos & RPC (`supabase_invoice_rollover_migration.sql`, `supabase/schema.sql`, `scripts/audit-supabase.js`, `bin/audit-db.js`):** Agregadas columnas `payment_method` (`'PUE' | 'PPD'`, default `'PUE'`) y `accounting_month` (`'YYYY-MM' | NULL`) a `public.invoices` sin sobrescribir `date`; actualizada RPC `crear_factura_completa` (DROP firma previa 20 params + CREATE 22 params + `REVOKE ... FROM PUBLIC, anon`). Validado en vivo en Supabase (10/10 tablas HTTP 200, 23 columnas en `invoices`, `anon` bloqueado).
 - **Fuente Única de Verdad (`src/utils/invoicePaymentUtils.js`):** Agregadas `normalizePaymentMethod`, `normalizeAccountingMonth`, `getNextMonthKey`, `getInvoiceEffectivePeriod` y `getRolloverPromptData` (hora local).

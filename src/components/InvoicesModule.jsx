@@ -3,7 +3,7 @@ import { FileText, Plus, Trash2, Edit3, CheckCircle, Clock, Calculator, Calendar
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { storageService } from '../services/storageService';
 import { ocrService } from '../services/ocrService';
-import { formatDate, formatShortDate, MONTH_NAMES, SHORT_MONTH_NAMES } from '../utils/dateFormatter';
+import { formatDate, formatShortDate, getLocalDateISO, MONTH_NAMES, SHORT_MONTH_NAMES } from '../utils/dateFormatter';
 import { formatFolio } from '../utils/folioFormatter';
 import {
   getInvoiceFinancials,
@@ -31,7 +31,7 @@ export default function InvoicesModule({ userRole }) {
   const [otherExpenseFormData, setOtherExpenseFormData] = useState({
     concept: '',
     amount: '',
-    date: new Date().toISOString().split('T')[0]
+    date: getLocalDateISO()
   });
 
   // Modal Deposit State
@@ -40,7 +40,7 @@ export default function InvoicesModule({ userRole }) {
   const [depositFormData, setDepositFormData] = useState({
     concept: '',
     amount: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     bankName: 'Santander',
     reference: '',
     appliesEquipmentExpense: false,
@@ -98,7 +98,7 @@ export default function InvoicesModule({ userRole }) {
     folio: '',
     clientName: '',
     rfc: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     paymentMethod: 'PUE',
     accountingMonth: null,
     isMixedTax: false,
@@ -232,7 +232,7 @@ export default function InvoicesModule({ userRole }) {
         folio: formatFolio(result.folio),
         clientName,
         rfc,
-        date: result.date || new Date().toISOString().split('T')[0],
+        date: result.date || getLocalDateISO(),
         paymentMethod: normalizePaymentMethod(result.paymentMethod),
         accountingMonth: existingInv?.accountingMonth || null,
         isMixedTax: result.isMixedTax,
@@ -638,7 +638,7 @@ export default function InvoicesModule({ userRole }) {
       folio: `FK-${nextNum}`,
       clientName: '',
       rfc: '',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalDateISO(),
       paymentMethod: 'PUE',
       accountingMonth: null,
       isMixedTax: false,
@@ -792,7 +792,7 @@ export default function InvoicesModule({ userRole }) {
     return filteredInvoices.filter(inv => {
       const eff = getInvoiceEffectivePeriod(inv);
       const fin = getInvoiceFinancials(inv);
-      return eff.isRolledOver && fin.status !== 'PAGADA';
+      return eff.isRolledOver && (fin.status === 'PENDIENTE' || fin.status === 'PARCIAL');
     });
   }, [filteredInvoices]);
 
@@ -865,7 +865,7 @@ export default function InvoicesModule({ userRole }) {
     setEditingOtherExpenseId(null);
     const defaultDate = selectedMonth !== 'ALL' && selectedYear !== 'ALL'
       ? `${selectedYear}-${selectedMonth}-01`
-      : new Date().toISOString().split('T')[0];
+      : getLocalDateISO();
     setOtherExpenseFormData({
       concept: '',
       amount: '',
@@ -893,7 +893,7 @@ export default function InvoicesModule({ userRole }) {
     setOtherExpenseFormData({
       concept: exp.concept || '',
       amount: exp.amount ? exp.amount.toString() : '',
-      date: exp.date || new Date().toISOString().split('T')[0]
+      date: exp.date || getLocalDateISO()
     });
     setShowOtherExpenseModal(true);
   };
@@ -951,7 +951,7 @@ export default function InvoicesModule({ userRole }) {
     setDepositFormData({
       concept: dep.concept || '',
       amount: dep.amount ? dep.amount.toString() : '',
-      date: dep.date || new Date().toISOString().split('T')[0],
+      date: dep.date || getLocalDateISO(),
       bankName: dep.bankName || dep.bank_name || 'Santander',
       reference: dep.reference || '',
       appliesEquipmentExpense: applies,
@@ -972,7 +972,7 @@ export default function InvoicesModule({ userRole }) {
     setEditingDepositId(null);
     const defaultDate = selectedMonth !== 'ALL' && selectedYear !== 'ALL'
       ? `${selectedYear}-${selectedMonth}-01`
-      : new Date().toISOString().split('T')[0];
+      : getLocalDateISO();
 
     setDepositFormData({
       concept: '',

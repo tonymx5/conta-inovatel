@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CreditCard, Plus, Trash2, Edit3, Building } from 'lucide-react';
 import { storageService } from '../services/storageService';
-import { formatDate } from '../utils/dateFormatter';
+import { formatDate, getLocalDateISO } from '../utils/dateFormatter';
 
 export default function ExpensesModule({ userRole }) {
   const [expenses, setExpenses] = useState([]);
@@ -14,7 +14,7 @@ export default function ExpensesModule({ userRole }) {
   const [editingExpenseId, setEditingExpenseId] = useState(null);
 
   const [expenseForm, setExpenseForm] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDateISO(),
     description: '',
     amount: '',
     bankId: '',
@@ -43,7 +43,7 @@ export default function ExpensesModule({ userRole }) {
     setBankAccounts(storageService.getBankAccounts());
   };
 
-  const handleSaveExpense = (e) => {
+  const handleSaveExpense = async (e) => {
     e.preventDefault();
     const bank = bankAccounts.find(b => b.id === expenseForm.bankId);
     const amount = parseFloat(expenseForm.amount) || 0;
@@ -58,7 +58,7 @@ export default function ExpensesModule({ userRole }) {
       sector: expenseForm.sector
     };
 
-    const updated = storageService.saveCardExpense(expenseToSave, userRole === 'admin' ? 'ADMIN' : 'KARLA');
+    const updated = await storageService.saveCardExpense(expenseToSave, userRole === 'admin' ? 'ADMIN' : 'KARLA');
     setExpenses(updated);
     setShowExpenseModal(false);
     resetExpenseForm();
@@ -98,9 +98,9 @@ export default function ExpensesModule({ userRole }) {
     }
   };
 
-  const handleDeleteExpense = (id) => {
+  const handleDeleteExpense = async (id) => {
     if (window.confirm('¿Eliminar este gasto de tarjeta?')) {
-      const updated = storageService.deleteCardExpense(id, userRole === 'admin' ? 'ADMIN' : 'KARLA');
+      const updated = await storageService.deleteCardExpense(id, userRole === 'admin' ? 'ADMIN' : 'KARLA');
       setExpenses(updated);
     }
   };
@@ -108,7 +108,7 @@ export default function ExpensesModule({ userRole }) {
   const resetExpenseForm = () => {
     setEditingExpenseId(null);
     setExpenseForm({
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalDateISO(),
       description: '',
       amount: '',
       bankId: bankAccounts[0]?.id || '',

@@ -1,6 +1,7 @@
 // LocalStorage & Supabase Dual-Sync Service for Conta Inovatel
 import { supabase } from './supabaseClient.js';
 import { formatFolio } from '../utils/folioFormatter.js';
+import { getLocalDateISO } from '../utils/dateFormatter.js';
 import {
   getInvoiceFinancials,
   normalizePaymentMethod,
@@ -451,6 +452,7 @@ function mapClientFromSupabase(c, localMap = new Map()) {
 }
 
 function mapDeductibleFromSupabase(d) {
+  const category = d.category || d.sector || 'Trabajo';
   return {
     id: d.id,
     providerName: d.provider_name || d.providerName,
@@ -461,7 +463,8 @@ function mapDeductibleFromSupabase(d) {
     discount: parseFloat(d.discount) || 0,
     ivaTotal: parseFloat(d.iva_total) || 0,
     total: parseFloat(d.total) || 0,
-    category: d.category,
+    category,
+    sector: category,
     fileName: d.file_name || d.fileName,
     fileUrl: d.file_url || d.fileUrl
   };
@@ -541,7 +544,7 @@ function mapInvestmentFromSupabase(inv) {
     category: inv.category || 'CETES / Renta Fija',
     amountInvested: parseFloat(inv.amount_invested !== undefined ? inv.amount_invested : inv.amountInvested) || 0,
     expectedYieldPct: parseFloat(inv.expected_yield_pct !== undefined ? inv.expected_yield_pct : inv.expectedYieldPct) || 0,
-    startDate: inv.start_date || inv.startDate || new Date().toISOString().split('T')[0],
+    startDate: inv.start_date || inv.startDate || getLocalDateISO(),
     notes: inv.notes || ''
   };
 }
@@ -551,7 +554,7 @@ function mapOtherExpenseFromSupabase(oe) {
     id: oe.id,
     concept: oe.concept || oe.description || '',
     amount: parseFloat(oe.amount) || 0,
-    date: oe.date || new Date().toISOString().split('T')[0],
+    date: oe.date || getLocalDateISO(),
     userRole: oe.user_role || oe.sector || 'ADMIN'
   };
 }
@@ -561,7 +564,7 @@ function mapAgendaEventFromSupabase(evt) {
     id: evt.id,
     title: evt.title || '',
     description: evt.description || '',
-    date: evt.date || new Date().toISOString().split('T')[0],
+    date: evt.date || getLocalDateISO(),
     time: evt.time || '12:00 PM',
     category: evt.category || 'general',
     colorTheme: evt.color_theme || evt.colorTheme || 'blue',
@@ -637,23 +640,13 @@ export const storageService = {
         }))).catch(e => console.error('Seed clients error:', e));
       }
 
-      // 3. Deductibles (Facturas Proveedores)
+      // 3. Deductibles (Facturas Proveedores - Nube como Fuente de Verdad)
       const localDeds = getStorageItem(STORAGE_KEYS.DEDUCTIBLE_EXPENSES, initialDeductibles);
-      if (dedRes.data && dedRes.data.length > 0) {
+      if (!dedRes.error && Array.isArray(dedRes.data)) {
         const mappedDeds = dedRes.data.map(d => mapDeductibleFromSupabase(d));
-        localDeds.forEach(ld => {
-          if (!mappedDeds.some(md => md.id === ld.id)) {
-            mappedDeds.push(ld);
-          }
-        });
         setStorageItem(STORAGE_KEYS.DEDUCTIBLE_EXPENSES, mappedDeds);
-      } else if (localDeds && localDeds.length > 0) {
+      } else if (dedRes.error && localDeds && localDeds.length > 0) {
         setStorageItem(STORAGE_KEYS.DEDUCTIBLE_EXPENSES, localDeds);
-        Promise.all(localDeds.map(d => supabase.from('deductibles').upsert({
-          id: d.id, provider_name: d.providerName, rfc: d.rfc, invoice_no: d.invoiceNo, date: d.date,
-          subtotal: d.subtotal || 0, discount: d.discount || 0, iva_total: d.ivaTotal || 0, total: d.total || 0,
-          category: d.category || 'Telecomunicaciones', file_name: d.fileName, file_url: d.fileUrl
-        }))).catch(e => console.error('Seed deductibles error:', e));
       }
 
       // 4. Account Deposits (Direct Remote-First Sync with Local Metadata)
@@ -691,53 +684,19 @@ export const storageService = {
         }))).catch(e => console.error('Seed investments error:', e));
       }
 
-      // 7. Other Expenses (Otros Gastos - Sincronizado en Nube)
-      let syncedOtherExpenses = [];
-      if (otherExpRes && otherExpRes.data && otherExpRes.data.length > 0) {
-        syncedOtherExpenses = otherExpRes.data.map(mapOtherExpenseFromSupabase);
-      } else if (cardRes && cardRes.data && cardRes.data.length > 0) {
+      // 7. Other Expenses (Otros Gastos - Nube como Fuente de Verdad para evitar resurrección de borrados)
+      const hasRemoteOtherExp = otherExpRes && !otherExpRes.error && Array.isArray(otherExpRes.data);
+      const hasRemoteCardFallback = cardRes && !cardRes.error && Array.isArray(cardRes.data);
+
+      if (hasRemoteOtherExp) {
+        const syncedOtherExpenses = otherExpRes.data.map(mapOtherExpenseFromSupabase);
+        setStorageItem(STORAGE_KEYS.OTHER_EXPENSES, syncedOtherExpenses);
+      } else if (hasRemoteCardFallback) {
         const extracted = cardRes.data
           .filter(c => c.bank_id === 'sync_other_expenses' || (c.id && c.id.startsWith('oth-exp-')))
           .map(mapOtherExpenseFromSupabase);
-        if (extracted.length > 0) {
-          syncedOtherExpenses = extracted;
-        }
+        setStorageItem(STORAGE_KEYS.OTHER_EXPENSES, extracted);
       }
-
-      const localOtherExpenses = getStorageItem(STORAGE_KEYS.OTHER_EXPENSES, initialOtherExpenses);
-      if (syncedOtherExpenses.length > 0) {
-        localOtherExpenses.forEach(localItem => {
-          if (!syncedOtherExpenses.some(s => s.id === localItem.id)) {
-            syncedOtherExpenses.push(localItem);
-          }
-        });
-        setStorageItem(STORAGE_KEYS.OTHER_EXPENSES, syncedOtherExpenses);
-      } else if (localOtherExpenses && localOtherExpenses.length > 0) {
-        setStorageItem(STORAGE_KEYS.OTHER_EXPENSES, localOtherExpenses);
-      }
-
-      // Dual sync propagation to ensure 100% remote persistence in all environments
-      const currentList = getStorageItem(STORAGE_KEYS.OTHER_EXPENSES, initialOtherExpenses);
-      Promise.all(currentList.map(async (oe) => {
-        try {
-          await supabase.from('other_expenses').upsert({
-            id: oe.id, concept: oe.concept, amount: oe.amount || 0,
-            date: oe.date, user_role: oe.userRole || 'ADMIN'
-          });
-        } catch {}
-
-        try {
-          await supabase.from('card_expenses').upsert({
-            id: oe.id,
-            date: oe.date,
-            description: oe.concept,
-            amount: oe.amount || 0,
-            bank_id: 'sync_other_expenses',
-            bank_name: 'Otros Gastos',
-            sector: oe.userRole || 'ADMIN'
-          });
-        } catch {}
-      })).catch(e => console.error('Seed other_expenses error:', e));
 
       // 8. Agenda Events (Calendario & Agenda)
       const localAgenda = getStorageItem(STORAGE_KEYS.AGENDA_EVENTS, initialAgendaEvents);
@@ -1332,7 +1291,13 @@ export const storageService = {
   getDeductibleExpenses: () => getStorageItem(STORAGE_KEYS.DEDUCTIBLE_EXPENSES, initialDeductibles),
   saveDeductible: async (item, user = 'admin') => {
     const list = getStorageItem(STORAGE_KEYS.DEDUCTIBLE_EXPENSES, initialDeductibles);
-    const itemToSave = { ...item, id: item.id || 'ded-' + Date.now() };
+    const category = item.category || item.sector || 'Trabajo';
+    const itemToSave = {
+      ...item,
+      id: item.id || 'ded-' + Date.now(),
+      category,
+      sector: category
+    };
     const idx = list.findIndex(d => d.id === itemToSave.id);
 
     try {
@@ -1346,7 +1311,7 @@ export const storageService = {
         p_discount: itemToSave.discount || 0,
         p_iva_total: itemToSave.ivaTotal || 0,
         p_total: itemToSave.total || 0,
-        p_category: itemToSave.category || 'Telecomunicaciones',
+        p_category: category,
         p_file_name: itemToSave.fileName || null,
         p_file_url: itemToSave.fileUrl || null
       };
@@ -1364,7 +1329,7 @@ export const storageService = {
           discount: itemToSave.discount || 0,
           iva_total: itemToSave.ivaTotal || 0,
           total: itemToSave.total || 0,
-          category: itemToSave.category || 'Telecomunicaciones',
+          category,
           file_name: itemToSave.fileName,
           file_url: itemToSave.fileUrl
         });
@@ -1517,7 +1482,7 @@ export const storageService = {
       id: expense.id || 'oth-exp-' + Date.now(),
       concept: (expense.concept || '').trim(),
       amount,
-      date: expense.date || new Date().toISOString().split('T')[0],
+      date: expense.date || getLocalDateISO(),
       userRole: user
     };
 
@@ -1570,15 +1535,7 @@ export const storageService = {
   },
 
   // Bank Accounts & Card Expenses
-  getBankAccounts: () => {
-    const list = getStorageItem(STORAGE_KEYS.BANK_ACCOUNTS, initialBankAccounts);
-    const map = new Map();
-    initialBankAccounts.forEach(b => map.set(b.id, b));
-    (list || []).forEach(b => map.set(b.id, b));
-    const mergedList = Array.from(map.values());
-    setStorageItem(STORAGE_KEYS.BANK_ACCOUNTS, mergedList);
-    return mergedList;
-  },
+  getBankAccounts: () => getStorageItem(STORAGE_KEYS.BANK_ACCOUNTS, initialBankAccounts),
   saveBankAccount: (account) => {
     const list = storageService.getBankAccounts();
     const bankToSave = { ...account, id: account.id || 'b_' + Date.now() };
@@ -1596,16 +1553,9 @@ export const storageService = {
   },
   getCardExpenses: () => {
     const list = getStorageItem(STORAGE_KEYS.CARD_EXPENSES, initialCardExpenses);
-    const map = new Map();
-    initialCardExpenses.forEach(e => map.set(e.id, e));
-    (list || []).forEach(e => {
-      if (e.bankId !== 'sync_other_expenses' && e.bank_id !== 'sync_other_expenses' && !(e.id && String(e.id).startsWith('oth-exp-'))) {
-        map.set(e.id, e);
-      }
-    });
-    const mergedList = Array.from(map.values());
-    setStorageItem(STORAGE_KEYS.CARD_EXPENSES, mergedList);
-    return mergedList;
+    return (Array.isArray(list) ? list : []).filter(
+      e => e && e.bankId !== 'sync_other_expenses' && e.bank_id !== 'sync_other_expenses' && !(e.id && String(e.id).startsWith('oth-exp-'))
+    );
   },
   saveCardExpense: async (expense, user = 'admin') => {
     const list = storageService.getCardExpenses();
@@ -1695,7 +1645,7 @@ export const storageService = {
       id: eventData.id || 'evt_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
       title: eventData.title || '',
       description: eventData.description || '',
-      date: eventData.date || new Date().toISOString().split('T')[0],
+      date: eventData.date || getLocalDateISO(),
       time: eventData.time || '12:00 PM',
       category: eventData.category || 'general',
       colorTheme: eventData.colorTheme || 'blue',
@@ -1885,7 +1835,7 @@ export const storageService = {
 
       const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backupData, null, 2));
       const downloadAnchor = document.createElement('a');
-      const dateStr = new Date().toISOString().split('T')[0];
+      const dateStr = getLocalDateISO();
       downloadAnchor.setAttribute('href', dataStr);
       downloadAnchor.setAttribute('download', `conta_inovatel_backup_${dateStr}.json`);
       document.body.appendChild(downloadAnchor);
