@@ -1207,9 +1207,10 @@ export const storageService = {
         p_accounting_month: updatedInvoice.accountingMonth
       };
 
-      const { error: rpcError } = await supabase.rpc('crear_factura_completa', payload);
+      const { data: rpcData, error: rpcError } = await supabase.rpc('crear_factura_completa', payload);
+      const rpcReturnedWrongStatus = !rpcError && updatedInvoice.status === 'CANCELADA' && rpcData && rpcData.status !== 'CANCELADA';
 
-      if (rpcError) {
+      if (rpcError || rpcReturnedWrongStatus) {
         const baseUpsertRow = {
           id: updatedInvoice.id,
           folio: updatedInvoice.folio,

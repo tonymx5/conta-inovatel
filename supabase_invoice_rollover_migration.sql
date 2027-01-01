@@ -67,7 +67,11 @@ BEGIN
     v_status := UPPER(TRIM(COALESCE(p_status, 'PAGADA')));
     v_has_partial := COALESCE(p_has_partial_payment, FALSE);
 
-    IF v_status = 'PAGADA' THEN
+    IF v_status IN ('CANCELADA', 'CANCELADO') THEN
+        v_status := 'CANCELADA';
+        v_has_partial := FALSE;
+        v_paid_amount := 0;
+    ELSIF v_status = 'PAGADA' THEN
         v_paid_amount := GREATEST(0, COALESCE(p_total, 0));
     ELSIF v_status = 'PARCIAL' OR v_has_partial THEN
         v_paid_amount := ROUND(GREATEST(0, LEAST(COALESCE(p_total, 0), COALESCE(p_paid_amount, 0)))::numeric, 2);

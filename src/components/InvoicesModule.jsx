@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FileText, Plus, Trash2, Edit3, CheckCircle, Clock, Calculator, Calendar, RotateCcw, Layers, Percent, Receipt, TrendingUp, Tag, Landmark, ChevronDown, ChevronUp, UploadCloud, RefreshCw, DollarSign, ArrowRightCircle } from 'lucide-react';
+import { FileText, Plus, Trash2, Edit3, CheckCircle, Clock, Calculator, Calendar, RotateCcw, Layers, Percent, Receipt, TrendingUp, Tag, Landmark, ChevronDown, ChevronUp, UploadCloud, RefreshCw, DollarSign, ArrowRightCircle, Ban } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { storageService } from '../services/storageService';
 import { ocrService } from '../services/ocrService';
@@ -424,7 +424,10 @@ export default function InvoicesModule({ userRole }) {
     let finalHasPartial = !!formData.hasPartialPayment;
     let finalPaidAmount = 0;
 
-    if (finalStatus === 'PAGADA') {
+    if (finalStatus === 'CANCELADA') {
+      finalHasPartial = false;
+      finalPaidAmount = 0;
+    } else if (finalStatus === 'PAGADA') {
       finalPaidAmount = total;
     } else if (finalStatus === 'PARCIAL' || finalHasPartial) {
       const enteredPaid = parseFloat(formData.paidAmount) || 0;
@@ -542,7 +545,18 @@ export default function InvoicesModule({ userRole }) {
     const chosenStatus = overrideTargetStatus || statusConfirmModal.targetStatus;
 
     let updatedInvoice;
-    if (chosenStatus === 'PAGADA') {
+    if (chosenStatus === 'CANCELADA') {
+      if (!window.confirm(`¿Seguro que deseas marcar la factura ${formatFolio(inv.folio)} (${inv.clientName}) como CANCELADA? Dejará de contar en Ingresos y Por Cobrar.`)) {
+        return;
+      }
+      updatedInvoice = {
+        ...inv,
+        status: 'CANCELADA',
+        hasPartialPayment: false,
+        paidAmount: 0,
+        accountingMonth: null
+      };
+    } else if (chosenStatus === 'PAGADA') {
       updatedInvoice = {
         ...inv,
         status: 'PAGADA',
@@ -563,6 +577,31 @@ export default function InvoicesModule({ userRole }) {
     setStatusConfirmModal({ isOpen: false, invoice: null, targetStatus: 'PAGADA', paymentAddition: '' });
     setShowSyncBadge(true);
     setTimeout(() => setShowSyncBadge(false), 3000);
+  };
+
+  const handleCancelInvoiceQuick = async (inv) => {
+    if (!inv) return;
+    if (!window.confirm(`¿Cancelar la factura ${formatFolio(inv.folio)} (${inv.clientName})? No contará en ingresos, impuestos ni en Por Cobrar.`)) {
+      return;
+    }
+    setIsRollingOver(true);
+    try {
+      const updated = await storageService.saveInvoice({
+        ...inv,
+        status: 'CANCELADA',
+        hasPartialPayment: false,
+        paidAmount: 0,
+        accountingMonth: null
+      }, userRole === 'admin' ? 'ADMIN' : 'KARLA (2020)');
+      setInvoices(updated);
+      setShowSyncBadge(true);
+      setTimeout(() => setShowSyncBadge(false), 3000);
+    } catch (err) {
+      console.error('Error al cancelar factura:', err);
+      alert('No se pudo cancelar la factura. Intenta nuevamente.');
+    } finally {
+      setIsRollingOver(false);
+    }
   };
 
   const handleRegisterPartialPayment = async (e) => {
@@ -963,6 +1002,10 @@ export default function InvoicesModule({ userRole }) {
     return filteredInvoices.filter(inv => getInvoiceFinancials(inv).status === 'PENDIENTE');
   }, [filteredInvoices]);
 
+  const cancelledInvoices = useMemo(() => {
+    return filteredInvoices.filter(inv => getInvoiceFinancials(inv).status === 'CANCELADA');
+  }, [filteredInvoices]);
+
   // Totales fiscales proporcionales a lo efectivamente cobrado (PAGADA = 100%, PARCIAL = proporción abonada, PENDIENTE = $0)
   const periodInvoiceTotals = useMemo(() => {
     return filteredInvoices.reduce((acc, inv) => {
@@ -1162,6 +1205,11 @@ export default function InvoicesModule({ userRole }) {
                   ⏳ Por Cobrar: ${totalPendienteMonto.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ({pendingInvoices.length + partialInvoices.length})
                 </span>
               )}
+              {cancelledInvoices.length > 0 && (
+                <span className="badge" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', fontSize: '0.73rem', fontWeight: '700' }}>
+                  ✕ {cancelledInvoices.length} {cancelledInvoices.length === 1 ? 'Cancelada' : 'Canceladas'}
+                </span>
+              )}
             </div>
           </div>
 
@@ -1310,7 +1358,11 @@ export default function InvoicesModule({ userRole }) {
                         onClick={() => handleRequestToggleStatus(inv)}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                       >
-                        {fin.status === 'PENDIENTE' ? (
+                        {fin.status === 'CANCELADA' ? (
+                          <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.16)', color: '#fca5a5', border: '1px solid rgba(248, 113, 113, 0.45)', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <Ban size={12} /> CANCELADA
+                          </span>
+                        ) : fin.status === 'PENDIENTE' ? (
                           <span className="badge badge-amber" style={{ fontSize: '0.74rem' }}>
                             <Clock size={12} /> PENDIENTE
                           </span>
@@ -1340,7 +1392,7 @@ export default function InvoicesModule({ userRole }) {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '0.65rem', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
                       <div>
                         <span style={{ fontSize: '0.7rem', color: '#64748b', textTransform: 'uppercase', fontWeight: '700' }}>Total Factura</span>
-                        <p style={{ fontSize: '1.25rem', fontWeight: '800', color: '#10b981', margin: 0, letterSpacing: '-0.02em' }}>
+                        <p style={{ fontSize: '1.25rem', fontWeight: '800', color: fin.status === 'CANCELADA' ? '#94a3b8' : '#10b981', textDecoration: fin.status === 'CANCELADA' ? 'line-through' : 'none', margin: 0, letterSpacing: '-0.02em' }}>
                           ${ingresoTotal.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </p>
                         {fin.status === 'PARCIAL' && (
@@ -1438,7 +1490,7 @@ export default function InvoicesModule({ userRole }) {
                     const isMixed = inv.isMixedTax || (inv.subtotal8 > 0 && inv.subtotal16 > 0);
 
                     return (
-                      <tr key={inv.id} style={{ height: '56px' }}>
+                      <tr key={inv.id} style={{ height: '56px', opacity: fin.status === 'CANCELADA' ? 0.68 : 1, background: fin.status === 'CANCELADA' ? '#fef2f2' : undefined }}>
                         {/* Folio */}
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <strong style={{ color: '#047857', fontWeight: '800', fontSize: '0.92rem' }}>
@@ -1532,8 +1584,8 @@ export default function InvoicesModule({ userRole }) {
                         </td>
 
                         {/* Ingreso Total */}
-                        <td style={{ whiteSpace: 'nowrap', fontWeight: '800', color: '#047857', textAlign: 'right', fontSize: '0.98rem' }}>
-                          <div>
+                        <td style={{ whiteSpace: 'nowrap', fontWeight: '800', color: fin.status === 'CANCELADA' ? '#94a3b8' : '#047857', textAlign: 'right', fontSize: '0.98rem' }}>
+                          <div style={{ textDecoration: fin.status === 'CANCELADA' ? 'line-through' : 'none' }}>
                             ${ingresoTotal.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                             {fin.status === 'PARCIAL' && (
                               <div style={{ fontSize: '0.7rem', lineHeight: '1.25', marginTop: '0.15rem' }}>
@@ -1548,15 +1600,19 @@ export default function InvoicesModule({ userRole }) {
                           </div>
                         </td>
 
-                        {/* Estado (Clickeable con opciones PAGADA / PARCIAL / PENDIENTE y abono rápido) */}
+                        {/* Estado (Clickeable con opciones PAGADA / PARCIAL / PENDIENTE / CANCELADA) */}
                         <td style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>
                           <button
                             type="button"
                             onClick={() => handleRequestToggleStatus(inv)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                            title="Clic para registrar abono o cambiar estado (PAGADA / PARCIAL / PENDIENTE)"
+                            title="Clic para registrar abono, cancelar o cambiar estado (PAGADA / PARCIAL / PENDIENTE / CANCELADA)"
                           >
-                            {fin.status === 'PENDIENTE' ? (
+                            {fin.status === 'CANCELADA' ? (
+                              <span className="badge" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+                                <Ban size={13} /> CANCELADA
+                              </span>
+                            ) : fin.status === 'PENDIENTE' ? (
                               <span className="badge badge-amber" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                                 <Clock size={13} /> PENDIENTE
                               </span>
@@ -2558,6 +2614,29 @@ export default function InvoicesModule({ userRole }) {
                     >
                       <Clock size={14} color={formData.status === 'PENDIENTE' ? '#f59e0b' : '#64748b'} /> PENDIENTE
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, status: 'CANCELADA', hasPartialPayment: false, paidAmount: '', accountingMonth: null })}
+                      style={{
+                        flex: 1,
+                        padding: '0.55rem 0.6rem',
+                        border: 'none',
+                        borderRadius: '9px',
+                        background: formData.status === 'CANCELADA' ? '#ffffff' : 'transparent',
+                        color: formData.status === 'CANCELADA' ? '#b91c1c' : '#64748b',
+                        fontWeight: '800',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        boxShadow: formData.status === 'CANCELADA' ? '0 2px 8px rgba(0,0,0,0.06)' : 'none',
+                        transition: 'all 0.2s ease',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.35rem'
+                      }}
+                    >
+                      <Ban size={14} color={formData.status === 'CANCELADA' ? '#dc2626' : '#64748b'} /> CANCELADA
+                    </button>
                   </div>
 
                   {/* Captura de Anticipo cuando es Pago Parcial */}
@@ -2953,7 +3032,11 @@ export default function InvoicesModule({ userRole }) {
                 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: '700' }}>Estado Actual:</span>
-                    {fin.status === 'PENDIENTE' ? (
+                    {fin.status === 'CANCELADA' ? (
+                      <span className="badge" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Ban size={12} /> CANCELADA
+                      </span>
+                    ) : fin.status === 'PENDIENTE' ? (
                       <span className="badge badge-amber"><Clock size={12} /> PENDIENTE</span>
                     ) : fin.status === 'PARCIAL' ? (
                       <span className="badge" style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc' }}>
@@ -2986,8 +3069,8 @@ export default function InvoicesModule({ userRole }) {
                   </div>
                 </div>
 
-                {/* Registrar Nuevo Abono (cuando hay saldo pendiente) */}
-                {fin.status !== 'PAGADA' && fin.remainingBalance > 0 && (
+                {/* Registrar Nuevo Abono (cuando hay saldo pendiente y no está cancelada) */}
+                {fin.status !== 'PAGADA' && fin.status !== 'CANCELADA' && fin.remainingBalance > 0 && (
                   <form onSubmit={handleRegisterPartialPayment} style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: '12px', padding: '0.95rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <label style={{ fontSize: '0.84rem', fontWeight: '800', color: '#0369a1' }}>
@@ -3052,7 +3135,7 @@ export default function InvoicesModule({ userRole }) {
                 </button>
 
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
-                  {fin.status !== 'PAGADA' && nextMonthForInv && (
+                  {fin.status !== 'PAGADA' && fin.status !== 'CANCELADA' && nextMonthForInv && (
                     <button
                       type="button"
                       className="btn-secondary"
@@ -3073,6 +3156,27 @@ export default function InvoicesModule({ userRole }) {
                     >
                       <ArrowRightCircle size={14} />
                       {isRollingOver ? 'Moviendo...' : `Recorrer a ${formatMonthKeyLabel(nextMonthForInv, true)}`}
+                    </button>
+                  )}
+
+                  {fin.status !== 'CANCELADA' && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => handleConfirmToggleStatus('CANCELADA')}
+                      style={{
+                        color: '#b91c1c',
+                        borderColor: '#fecaca',
+                        background: '#fef2f2',
+                        padding: '0.5rem 0.9rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '700',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem'
+                      }}
+                    >
+                      <Ban size={14} /> Cancelar Factura
                     </button>
                   )}
 
@@ -3174,22 +3278,21 @@ export default function InvoicesModule({ userRole }) {
                 const checked = selectedRolloverIds.includes(inv.id);
 
                 return (
-                  <label
+                  <div
                     key={inv.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: '0.6rem',
+                      gap: '0.5rem',
                       padding: '0.55rem 0.7rem',
                       minHeight: '44px',
                       borderRadius: '10px',
                       border: `1px solid ${checked ? '#818cf8' : '#e2e8f0'}`,
-                      background: checked ? '#eef2ff' : '#f8fafc',
-                      cursor: 'pointer'
+                      background: checked ? '#eef2ff' : '#f8fafc'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0, flex: 1, cursor: 'pointer' }}>
                       <input
                         type="checkbox"
                         checked={checked}
@@ -3218,11 +3321,35 @@ export default function InvoicesModule({ userRole }) {
                           {inv.clientName}
                         </div>
                       </div>
+                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+                      <strong style={{ fontSize: '0.82rem', color: '#b45309', whiteSpace: 'nowrap' }}>
+                        ${fin.remainingBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                      </strong>
+                      <button
+                        type="button"
+                        disabled={isRollingOver}
+                        onClick={() => handleCancelInvoiceQuick(inv)}
+                        title="Marcar esta factura como CANCELADA (no será pagada)"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.22rem',
+                          padding: '0.28rem 0.5rem',
+                          minHeight: '30px',
+                          borderRadius: '7px',
+                          border: '1px solid #fecaca',
+                          background: '#fef2f2',
+                          color: '#b91c1c',
+                          fontSize: '0.7rem',
+                          fontWeight: '700',
+                          cursor: isRollingOver ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        <Ban size={12} /> Cancelar
+                      </button>
                     </div>
-                    <strong style={{ fontSize: '0.82rem', color: '#b45309', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                      ${fin.remainingBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-                    </strong>
-                  </label>
+                  </div>
                 );
               })}
             </div>

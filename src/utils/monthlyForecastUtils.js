@@ -175,8 +175,9 @@ export function buildMonthlyProviderAndIncomeSummary(
     const eff = getInvoiceEffectivePeriod(inv);
     const ym = extractYearMonth(eff.key ? `${eff.key}-01` : inv?.date);
     if (!ym) return;
-    const entry = ensureEntry(ym);
     const fin = getInvoiceFinancials(inv);
+    if (fin.status === 'CANCELADA') return;
+    const entry = ensureEntry(ym);
     entry.incomeCollected = round2(entry.incomeCollected + fin.paidAmount);
     entry.incomeBilled = round2(entry.incomeBilled + fin.total);
     entry.invoiceCount += 1;

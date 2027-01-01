@@ -5,7 +5,8 @@
 - **Fuente Única de Verdad (`src/utils/invoicePaymentUtils.js`):** Agregadas `normalizePaymentMethod`, `normalizeAccountingMonth`, `getNextMonthKey`, `getInvoiceEffectivePeriod` y `getRolloverPromptData` (hora local).
 - **Parser XML & Dual-Sync (`src/services/ocrService.js`, `src/services/storageService.js`):** Autodetección de `@_MetodoPago` en CFDI XML y método DB-First `rolloverInvoicesToMonth` con fallback progresivo `PGRST204` y auditoría `RECORRER_FACTURAS_MES`.
 - **Consumidores E2E (`src/components/InvoicesModule.jsx`, `src/components/ProviderDeductionsModule.jsx`, `src/components/AnalyticsModule.jsx`, `src/utils/monthlyForecastUtils.js`):** Conectados a `getInvoiceEffectivePeriod`. En `InvoicesModule.jsx`: selector `PUE`/`PPD` junto a Fecha, badges y origen `↩ De [Mes]`, banner de anotación del mes, botón individual de recorrido y tarjeta flotante de fin de mes / atrasadas (con preselección `PPD`).
-- **Pruebas & PWA:** Agregado `scripts/test-invoice-rollover.js` en `npm test` (5/5 suites en verde) y Service Worker actualizado a `conta-inovatel-v2.13-live`.
+- **Estado `CANCELADA` E2E (`src/utils/invoicePaymentUtils.js`, `src/utils/monthlyForecastUtils.js`, `src/services/storageService.js`, `src/components/InvoicesModule.jsx`, `supabase_invoice_rollover_migration.sql`):** Soporte completo de cancelación de facturas conservando folio histórico (`$0.00` en ingresos, IVA, ISR y *Por Cobrar*; excluidas del POP y de proyecciones), botón rápido **`Cancelar`** directo en la tarjeta flotante y modal de estado, respaldo automático `rpcReturnedWrongStatus` y casos unitarios en `test-invoice-rollover.js`.
+- **Pruebas & PWA:** Agregado `scripts/test-invoice-rollover.js` en `npm test` (5/5 suites en verde) y Service Worker actualizado a `conta-inovatel-v2.14-live`.
 
 ---
 

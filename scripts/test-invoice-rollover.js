@@ -1,6 +1,7 @@
 // Pruebas unitarias y de integración para método de pago (PUE/PPD) y recorrido mensual de facturas
 import assert from 'node:assert/strict';
 import {
+  getInvoiceFinancials,
   normalizePaymentMethod,
   normalizeAccountingMonth,
   getNextMonthKey,
@@ -106,4 +107,32 @@ assert.equal(novRow, undefined, 'La factura recorrida a diciembre no debe duplic
 assert.ok(decRow, 'Debe existir fila de diciembre');
 assert.equal(decRow.incomeCollected, 10675);
 
-console.log('✓ test-invoice-rollover.js: Todos los casos PUE/PPD y recorrido mensual pasaron correctamente.');
+// 6. Facturas CANCELADAS: $0 cobrado, $0 por cobrar, excluidas del POP y del resumen mensual
+const fk698Cancelled = {
+  id: 'inv-698',
+  folio: 'FK-698',
+  clientName: 'EDGAR SOTO',
+  date: '2026-09-15',
+  paymentMethod: 'PUE',
+  accountingMonth: null,
+  subtotal: 450,
+  discount: 0,
+  ivaTotal: 36,
+  appliesIsr: false,
+  isrRetained: 0,
+  status: 'CANCELADA'
+};
+const finCancelled = getInvoiceFinancials(fk698Cancelled);
+assert.equal(finCancelled.status, 'CANCELADA');
+assert.equal(finCancelled.paidAmount, 0);
+assert.equal(finCancelled.remainingBalance, 0);
+assert.equal(finCancelled.collectedIva, 0);
+assert.equal(finCancelled.collectedIsr, 0);
+
+const promptWithCancelled = getRolloverPromptData([fk698Cancelled], new Date(2026, 11, 31));
+assert.equal(promptWithCancelled.shouldPrompt, false, 'Las facturas CANCELADAS no deben aparecer en el POP');
+
+const summaryCancelled = buildMonthlyProviderAndIncomeSummary([fk698Cancelled], [], '2026', new Date(2026, 11, 31));
+assert.equal(summaryCancelled.monthlyRows.length, 0, 'Las facturas CANCELADAS no deben sumar en el resumen mensual');
+
+console.log('✓ test-invoice-rollover.js: Todos los casos PUE/PPD, CANCELADA y recorrido mensual pasaron correctamente.');

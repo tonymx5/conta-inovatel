@@ -28,7 +28,11 @@ export function getInvoiceFinancials(inv) {
   let paidAmount = 0;
   let hasPartialPayment = hasPartialFlag;
 
-  if (status === 'PAGADA') {
+  if (status === 'CANCELADA' || status === 'CANCELADO') {
+    status = 'CANCELADA';
+    hasPartialPayment = false;
+    paidAmount = 0;
+  } else if (status === 'PAGADA') {
     paidAmount = total;
   } else if (status === 'PARCIAL' || (status !== 'PENDIENTE' && hasPartialFlag)) {
     const clamped = Number.isFinite(rawPaid) ? Math.min(total, Math.max(0, rawPaid)) : 0;
@@ -60,8 +64,10 @@ export function getInvoiceFinancials(inv) {
     paidAmount = 0;
   }
 
-  const remainingBalance = parseFloat(Math.max(0, total - paidAmount).toFixed(2));
-  const collectionRatio = status === 'PAGADA' ? 1 : (total > 0 ? paidAmount / total : 0);
+  const remainingBalance = status === 'CANCELADA'
+    ? 0
+    : parseFloat(Math.max(0, total - paidAmount).toFixed(2));
+  const collectionRatio = status === 'PAGADA' ? 1 : (status === 'CANCELADA' ? 0 : (total > 0 ? paidAmount / total : 0));
 
   return {
     subtotal,
