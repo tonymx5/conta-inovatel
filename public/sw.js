@@ -1,5 +1,5 @@
-// Service Worker for Conta Inovatel PWA (v2.12 Live MFA Admin & Network-First)
-const CACHE_NAME = 'conta-inovatel-v2.12-live';
+// Service Worker for Conta Inovatel PWA (v2.13 Live PUE/PPD Rollover & Network-First)
+const CACHE_NAME = 'conta-inovatel-v2.13-live';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

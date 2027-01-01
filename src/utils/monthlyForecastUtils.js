@@ -1,5 +1,5 @@
 import { MONTH_NAMES, SHORT_MONTH_NAMES } from './dateFormatter.js';
-import { getInvoiceFinancials } from './invoicePaymentUtils.js';
+import { getInvoiceFinancials, getInvoiceEffectivePeriod } from './invoicePaymentUtils.js';
 
 function round2(num) {
   return parseFloat((Number(num) || 0).toFixed(2));
@@ -172,7 +172,8 @@ export function buildMonthlyProviderAndIncomeSummary(
   };
 
   (invoices || []).forEach((inv) => {
-    const ym = extractYearMonth(inv?.date);
+    const eff = getInvoiceEffectivePeriod(inv);
+    const ym = extractYearMonth(eff.key ? `${eff.key}-01` : inv?.date);
     if (!ym) return;
     const entry = ensureEntry(ym);
     const fin = getInvoiceFinancials(inv);

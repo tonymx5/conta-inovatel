@@ -1,7 +1,12 @@
 // LocalStorage & Supabase Dual-Sync Service for Conta Inovatel
 import { supabase } from './supabaseClient.js';
 import { formatFolio } from '../utils/folioFormatter.js';
-import { getInvoiceFinancials } from '../utils/invoicePaymentUtils.js';
+import {
+  getInvoiceFinancials,
+  normalizePaymentMethod,
+  normalizeAccountingMonth,
+  getInvoiceEffectivePeriod
+} from '../utils/invoicePaymentUtils.js';
 
 const STORAGE_KEYS = {
   CLIENTS: 'conta_inovatel_clients',
@@ -379,12 +384,20 @@ function mapInvoiceFromSupabase(i, localMap = new Map()) {
     paidAmount: rawPaidAmount
   });
 
+  const dateVal = i.date || local?.date || '';
+  const paymentMethod = normalizePaymentMethod(i.payment_method ?? i.paymentMethod ?? local?.paymentMethod);
+  const rawAccMonth = normalizeAccountingMonth(i.accounting_month ?? i.accountingMonth ?? local?.accountingMonth);
+  const originKey = dateVal ? String(dateVal).trim().split('T')[0].slice(0, 7) : null;
+  const accountingMonth = rawAccMonth && rawAccMonth !== originKey ? rawAccMonth : null;
+
   return {
     id: i.id || local?.id || 'inv-' + Date.now(),
     folio: formatFolio(i.folio || local?.folio),
     clientName: i.client_name || i.clientName || local?.clientName || '',
     rfc: i.rfc || local?.rfc || '',
-    date: i.date || local?.date || '',
+    date: dateVal,
+    paymentMethod,
+    accountingMonth,
     isMixedTax: i.is_mixed_tax !== undefined && i.is_mixed_tax !== null ? !!i.is_mixed_tax : (local?.isMixedTax || false),
     subtotal,
     discount,
@@ -586,16 +599,27 @@ export const storageService = {
         setStorageItem(STORAGE_KEYS.INVOICES, mappedInvoices);
       } else if (localInvoices && localInvoices.length > 0) {
         setStorageItem(STORAGE_KEYS.INVOICES, localInvoices);
-        Promise.all(localInvoices.map(inv => {
+        Promise.all(localInvoices.map(async (inv) => {
           const fin = getInvoiceFinancials(inv);
-          return supabase.from('invoices').upsert({
+          const paymentMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
+          const eff = getInvoiceEffectivePeriod(inv);
+          const accountingMonth = eff.isRolledOver ? eff.key : null;
+          const baseRow = {
             id: inv.id, folio: inv.folio, client_name: inv.clientName, rfc: inv.rfc, date: inv.date,
             is_mixed_tax: !!inv.isMixedTax, subtotal: inv.subtotal || 0, discount: inv.discount || 0,
             subtotal8: inv.subtotal8 || 0, subtotal16: inv.subtotal16 || 0, iva_rate: inv.ivaRate || 8,
             iva_total: inv.ivaTotal || 0, applies_isr: !!inv.appliesIsr, isr_rate: inv.isrRate || 1.25,
             isr_retained: fin.isrRetained, base_neta: fin.baseNeta, total: fin.total,
             status: fin.status, has_partial_payment: fin.hasPartialPayment, paid_amount: fin.paidAmount
+          };
+          const { error } = await supabase.from('invoices').upsert({
+            ...baseRow,
+            payment_method: paymentMethod,
+            accounting_month: accountingMonth
           });
+          if (error && (error.message?.includes('column') || error.code === 'PGRST204')) {
+            await supabase.from('invoices').upsert(baseRow);
+          }
         })).catch(e => console.error('Seed invoices error:', e));
       }
 
@@ -1114,9 +1138,12 @@ export const storageService = {
     const list = getStorageItem(STORAGE_KEYS.INVOICES, initialInvoices);
     return list.map(inv => {
       const fin = getInvoiceFinancials(inv);
+      const eff = getInvoiceEffectivePeriod(inv);
       return {
         ...inv,
         folio: formatFolio(inv.folio),
+        paymentMethod: normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method),
+        accountingMonth: eff.isRolledOver ? eff.key : null,
         baseNeta: fin.baseNeta,
         isrRate: 1.25,
         isrRetained: fin.isrRetained,
@@ -1132,10 +1159,17 @@ export const storageService = {
     const invoices = getStorageItem(STORAGE_KEYS.INVOICES, initialInvoices);
     const existingIndex = invoices.findIndex(i => i.id === invoice.id);
     const fin = getInvoiceFinancials(invoice);
+    const paymentMethod = normalizePaymentMethod(invoice.paymentMethod ?? invoice.payment_method);
+    const rawAccMonth = normalizeAccountingMonth(invoice.accountingMonth ?? invoice.accounting_month);
+    const originKey = invoice.date ? String(invoice.date).trim().split('T')[0].slice(0, 7) : null;
+    const accountingMonth = rawAccMonth && rawAccMonth !== originKey ? rawAccMonth : null;
+
     const updatedInvoice = { 
       ...invoice, 
       id: invoice.id || 'inv-' + Date.now(),
       folio: formatFolio(invoice.folio),
+      paymentMethod,
+      accountingMonth,
       baseNeta: fin.baseNeta,
       isrRate: 1.25,
       isrRetained: fin.isrRetained,
@@ -1168,7 +1202,9 @@ export const storageService = {
         p_total: updatedInvoice.total || 0,
         p_status: updatedInvoice.status || 'PAGADA',
         p_has_partial_payment: !!updatedInvoice.hasPartialPayment,
-        p_paid_amount: updatedInvoice.paidAmount || 0
+        p_paid_amount: updatedInvoice.paidAmount || 0,
+        p_payment_method: updatedInvoice.paymentMethod,
+        p_accounting_month: updatedInvoice.accountingMonth
       };
 
       const { error: rpcError } = await supabase.rpc('crear_factura_completa', payload);
@@ -1195,18 +1231,29 @@ export const storageService = {
           status: updatedInvoice.status || 'PAGADA'
         };
 
-        // Fallback transparente a direct upsert si la RPC está en transición
-        const { error: upsertError } = await supabase.from('invoices').upsert({
+        const partialUpsertRow = {
           ...baseUpsertRow,
           has_partial_payment: !!updatedInvoice.hasPartialPayment,
           paid_amount: updatedInvoice.paidAmount || 0
+        };
+
+        // Fallback transparente a direct upsert con degradación progresiva si la migración SQL está pendiente
+        const { error: upsertError } = await supabase.from('invoices').upsert({
+          ...partialUpsertRow,
+          payment_method: updatedInvoice.paymentMethod,
+          accounting_month: updatedInvoice.accountingMonth
         });
 
         if (upsertError) {
           if (upsertError.message?.includes('column') || upsertError.code === 'PGRST204') {
-            const { error: legacyUpsertError } = await supabase.from('invoices').upsert(baseUpsertRow);
-            if (legacyUpsertError) {
-              console.error('Supabase Invoice legacy upsert error:', legacyUpsertError);
+            const { error: midUpsertError } = await supabase.from('invoices').upsert(partialUpsertRow);
+            if (midUpsertError && (midUpsertError.message?.includes('column') || midUpsertError.code === 'PGRST204')) {
+              const { error: legacyUpsertError } = await supabase.from('invoices').upsert(baseUpsertRow);
+              if (legacyUpsertError) {
+                console.error('Supabase Invoice legacy upsert error:', legacyUpsertError);
+              }
+            } else if (midUpsertError) {
+              console.error('Supabase Invoice partial upsert error:', midUpsertError);
             }
           } else {
             console.error('Supabase Invoice save error:', upsertError);
@@ -1224,12 +1271,45 @@ export const storageService = {
     }
     setStorageItem(STORAGE_KEYS.INVOICES, invoices);
 
+    const rolloverNote = updatedInvoice.accountingMonth ? ` | Recorrida a ${updatedInvoice.accountingMonth}` : '';
     const auditSummary = updatedInvoice.status === 'PARCIAL'
-      ? `Factura ${updatedInvoice.folio} (${updatedInvoice.clientName}) - Anticipo/Abonado: $${updatedInvoice.paidAmount.toFixed(2)} / Resta: $${updatedInvoice.remainingBalance.toFixed(2)}`
-      : `Factura ${updatedInvoice.folio} (${updatedInvoice.clientName}) - ${updatedInvoice.status}`;
+      ? `Factura ${updatedInvoice.folio} (${updatedInvoice.clientName}) [${updatedInvoice.paymentMethod}]${rolloverNote} - Anticipo/Abonado: $${updatedInvoice.paidAmount.toFixed(2)} / Resta: $${updatedInvoice.remainingBalance.toFixed(2)}`
+      : `Factura ${updatedInvoice.folio} (${updatedInvoice.clientName}) [${updatedInvoice.paymentMethod}]${rolloverNote} - ${updatedInvoice.status}`;
     storageService.logAudit(user, existingIndex >= 0 ? 'EDITAR_FACTURA' : 'CREAR_FACTURA', auditSummary);
     notifyDataSynced({ action: 'saveInvoice', id: updatedInvoice.id, invoice: updatedInvoice });
     return invoices;
+  },
+  rolloverInvoicesToMonth: async (invoiceIds = [], targetMonthKey, user = 'admin') => {
+    const normalizedTarget = normalizeAccountingMonth(targetMonthKey);
+    if (!normalizedTarget || !Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+      return storageService.getInvoices();
+    }
+
+    const idSet = new Set(invoiceIds);
+    const currentList = storageService.getInvoices();
+    const movedFolios = [];
+
+    for (const inv of currentList) {
+      if (!idSet.has(inv.id)) continue;
+      const originKey = inv.date ? String(inv.date).trim().split('T')[0].slice(0, 7) : null;
+      const nextAccountingMonth = normalizedTarget === originKey ? null : normalizedTarget;
+      await storageService.saveInvoice({
+        ...inv,
+        accountingMonth: nextAccountingMonth
+      }, user);
+      movedFolios.push(formatFolio(inv.folio));
+    }
+
+    if (movedFolios.length > 0) {
+      storageService.logAudit(
+        user,
+        'RECORRER_FACTURAS_MES',
+        `Facturas recorridas a ${normalizedTarget}: ${movedFolios.join(', ')}`
+      );
+      notifyDataSynced({ action: 'rolloverInvoicesToMonth', targetMonthKey: normalizedTarget, folios: movedFolios });
+    }
+
+    return storageService.getInvoices();
   },
   deleteInvoice: async (id, user = 'admin') => {
     try {
@@ -1828,16 +1908,27 @@ export const storageService = {
 
       if (Array.isArray(backupData.invoices)) {
         setStorageItem(STORAGE_KEYS.INVOICES, backupData.invoices);
-        Promise.all(backupData.invoices.map(inv => {
+        Promise.all(backupData.invoices.map(async (inv) => {
           const fin = getInvoiceFinancials(inv);
-          return supabase.from('invoices').upsert({
+          const paymentMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
+          const eff = getInvoiceEffectivePeriod(inv);
+          const accountingMonth = eff.isRolledOver ? eff.key : null;
+          const baseRow = {
             id: inv.id, folio: inv.folio, client_name: inv.clientName, rfc: inv.rfc, date: inv.date,
             is_mixed_tax: !!inv.isMixedTax, subtotal: inv.subtotal || 0, discount: inv.discount || 0,
             subtotal8: inv.subtotal8 || 0, subtotal16: inv.subtotal16 || 0, iva_rate: inv.ivaRate || 8,
             iva_total: inv.ivaTotal || 0, applies_isr: !!inv.appliesIsr, isr_rate: inv.isrRate || 1.25,
             isr_retained: fin.isrRetained, base_neta: fin.baseNeta, total: fin.total,
             status: fin.status, has_partial_payment: fin.hasPartialPayment, paid_amount: fin.paidAmount
+          };
+          const { error } = await supabase.from('invoices').upsert({
+            ...baseRow,
+            payment_method: paymentMethod,
+            accounting_month: accountingMonth
           });
+          if (error && (error.message?.includes('column') || error.code === 'PGRST204')) {
+            await supabase.from('invoices').upsert(baseRow);
+          }
         })).catch(e => console.error('Restore invoices error:', e));
       }
 

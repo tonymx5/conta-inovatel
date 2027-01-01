@@ -260,6 +260,10 @@ export const ocrService = {
       const appliesIsr = isrRetained > 0 || isPersonaMoral;
       const isrRate = isrRetained > 0 && baseNeta > 0 ? parseFloat(((isrRetained / baseNeta) * 100).toFixed(2)) : (appliesIsr ? 1.25 : 0);
 
+      // Método de pago SAT (PUE | PPD)
+      const rawMetodoPago = String(comprobante['@_MetodoPago'] || 'PUE').toUpperCase().trim();
+      const paymentMethod = rawMetodoPago === 'PPD' ? 'PPD' : 'PUE';
+
       // UUID
       const complemento = comprobante['cfdi:Complemento'] || comprobante['Complemento'] || {};
       const tfd = complemento['tfd:TimbreFiscalDigital'] || complemento['TimbreFiscalDigital'] || {};
@@ -274,6 +278,7 @@ export const ocrService = {
         rfc: rfcReceptor || 'XAXX010101000',
         folio,
         date: (comprobante['@_Fecha'] || '').split('T')[0] || new Date().toISOString().split('T')[0],
+        paymentMethod,
         subtotal: parseFloat(subtotal.toFixed(2)),
         discount: parseFloat(discount.toFixed(2)),
         baseNeta: parseFloat(baseNeta.toFixed(2)),

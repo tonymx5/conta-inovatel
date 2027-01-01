@@ -4,7 +4,7 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tool
 import { storageService } from '../services/storageService';
 import { ocrService } from '../services/ocrService';
 import { formatDate, MONTH_NAMES } from '../utils/dateFormatter';
-import { getInvoiceFinancials } from '../utils/invoicePaymentUtils';
+import { getInvoiceFinancials, getInvoiceEffectivePeriod } from '../utils/invoicePaymentUtils';
 import { buildMonthlyProviderAndIncomeSummary } from '../utils/monthlyForecastUtils';
 
 export default function ProviderDeductionsModule({ userRole }) {
@@ -264,15 +264,15 @@ export default function ProviderDeductionsModule({ userRole }) {
       });
   }, [deductibles, selectedMonth, selectedYear]);
 
-  // Filter and sort sales invoices for comparing IVA in the selected period (Most recent date at the top)
+  // Filter and sort sales invoices for comparing IVA in the selected period (using effective accounting month)
   const filteredInvoices = useMemo(() => {
     return invoices
       .filter((inv) => {
-        if (!inv.date) return selectedMonth === 'ALL';
-        const [year, month] = inv.date.split('-');
-        
-        const matchesYear = selectedYear === 'ALL' || year === selectedYear;
-        const matchesMonth = selectedMonth === 'ALL' || month === selectedMonth;
+        const eff = getInvoiceEffectivePeriod(inv);
+        if (!eff.key) return selectedMonth === 'ALL';
+
+        const matchesYear = selectedYear === 'ALL' || eff.year === selectedYear;
+        const matchesMonth = selectedMonth === 'ALL' || eff.month === selectedMonth;
 
         return matchesYear && matchesMonth;
       })

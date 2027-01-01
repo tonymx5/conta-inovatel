@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { FileText, Plus, Trash2, Edit3, CheckCircle, Clock, Calculator, Calendar, RotateCcw, Layers, Percent, Receipt, TrendingUp, Tag, Landmark, ChevronDown, ChevronUp, UploadCloud, RefreshCw, DollarSign } from 'lucide-react';
+import { FileText, Plus, Trash2, Edit3, CheckCircle, Clock, Calculator, Calendar, RotateCcw, Layers, Percent, Receipt, TrendingUp, Tag, Landmark, ChevronDown, ChevronUp, UploadCloud, RefreshCw, DollarSign, ArrowRightCircle } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { storageService } from '../services/storageService';
 import { ocrService } from '../services/ocrService';
-import { formatDate, formatShortDate, MONTH_NAMES } from '../utils/dateFormatter';
+import { formatDate, formatShortDate, MONTH_NAMES, SHORT_MONTH_NAMES } from '../utils/dateFormatter';
 import { formatFolio } from '../utils/folioFormatter';
-import { getInvoiceFinancials } from '../utils/invoicePaymentUtils';
+import {
+  getInvoiceFinancials,
+  getInvoiceEffectivePeriod,
+  getRolloverPromptData,
+  getNextMonthKey,
+  normalizePaymentMethod
+} from '../utils/invoicePaymentUtils';
 import { buildMonthlyProviderAndIncomeSummary } from '../utils/monthlyForecastUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 
@@ -50,26 +56,39 @@ export default function InvoicesModule({ userRole }) {
     paymentAddition: ''
   });
 
-  // Real dynamic current system date (Agosto)
+  // Real dynamic current system date (local)
   const now = new Date();
-  const currentMonthStr = String(now.getMonth() + 1).padStart(2, '0'); // e.g. '09' (Septiembre)
-  const currentYearStr = String(now.getFullYear()); // e.g. '2026'
+  const currentMonthStr = String(now.getMonth() + 1).padStart(2, '0');
+  const currentYearStr = String(now.getFullYear());
+  const todayLocalKey = `${currentYearStr}-${currentMonthStr}-${String(now.getDate()).padStart(2, '0')}`;
+  const rolloverDismissStorageKey = `conta_rollover_dismissed_${todayLocalKey}`;
 
-  // Período activo inteligente: si el mes actual aún no tiene registros, abre por defecto el mes previo con datos (ej. Agosto)
+  // Período activo inteligente: si el mes actual aún no tiene registros, abre por defecto el mes previo con datos
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const invs = storageService.getInvoices();
-    const hasCurrentMonth = invs.some(i => i.date && i.date.startsWith(`${currentYearStr}-${currentMonthStr}`));
+    const hasCurrentMonth = invs.some(i => getInvoiceEffectivePeriod(i).key === `${currentYearStr}-${currentMonthStr}`);
     if (!hasCurrentMonth) {
-      const prevMonthNum = now.getMonth(); // Si estamos en Septiembre (8), el previo es Agosto (7 -> '08')
+      const prevMonthNum = now.getMonth();
       if (prevMonthNum >= 1) {
         const prevMonthStr = String(prevMonthNum).padStart(2, '0');
-        const hasPrevMonth = invs.some(i => i.date && i.date.startsWith(`${currentYearStr}-${prevMonthStr}`));
+        const hasPrevMonth = invs.some(i => getInvoiceEffectivePeriod(i).key === `${currentYearStr}-${prevMonthStr}`);
         if (hasPrevMonth) return prevMonthStr;
       }
     }
     return currentMonthStr;
   });
   const [selectedYear, setSelectedYear] = useState(currentYearStr);
+
+  // Estado de tarjeta flotante de recorrido mensual (fin de mes / atrasadas)
+  const [isRolloverDismissed, setIsRolloverDismissed] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(rolloverDismissStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [selectedRolloverIds, setSelectedRolloverIds] = useState([]);
+  const [isRollingOver, setIsRollingOver] = useState(false);
 
   // Form State (comienza siempre completamente limpio)
   const [showModal, setShowModal] = useState(false);
@@ -80,6 +99,8 @@ export default function InvoicesModule({ userRole }) {
     clientName: '',
     rfc: '',
     date: new Date().toISOString().split('T')[0],
+    paymentMethod: 'PUE',
+    accountingMonth: null,
     isMixedTax: false,
     subtotal: '',
     discount: '',
@@ -212,6 +233,8 @@ export default function InvoicesModule({ userRole }) {
         clientName,
         rfc,
         date: result.date || new Date().toISOString().split('T')[0],
+        paymentMethod: normalizePaymentMethod(result.paymentMethod),
+        accountingMonth: existingInv?.accountingMonth || null,
         isMixedTax: result.isMixedTax,
         subtotal: result.subtotal ? result.subtotal.toString() : '',
         discount: result.discount ? result.discount.toString() : '',
@@ -431,6 +454,8 @@ export default function InvoicesModule({ userRole }) {
       clientName: formData.clientName,
       rfc: formData.rfc,
       date: formData.date,
+      paymentMethod: normalizePaymentMethod(formData.paymentMethod),
+      accountingMonth: formData.accountingMonth || null,
       isMixedTax: formData.isMixedTax,
       subtotal8: parseFloat(formData.subtotal8) || 0,
       subtotal16: parseFloat(formData.subtotal16) || 0,
@@ -470,6 +495,8 @@ export default function InvoicesModule({ userRole }) {
       clientName: inv.clientName,
       rfc: inv.rfc,
       date: inv.date,
+      paymentMethod: normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method),
+      accountingMonth: getInvoiceEffectivePeriod(inv).isRolledOver ? getInvoiceEffectivePeriod(inv).key : null,
       isMixedTax: isMixed,
       discount: disc ? disc.toString() : '',
       subtotal8: inv.subtotal8 ? inv.subtotal8.toString() : '',
@@ -573,6 +600,8 @@ export default function InvoicesModule({ userRole }) {
       clientName: '',
       rfc: '',
       date: new Date().toISOString().split('T')[0],
+      paymentMethod: 'PUE',
+      accountingMonth: null,
       isMixedTax: false,
       subtotal: '',
       discount: '',
@@ -597,15 +626,115 @@ export default function InvoicesModule({ userRole }) {
     storageService.saveTaxConfig(updatedConfig);
   };
 
-  // Filter and sort invoices by selected month & year (Most recent date at the top)
+  // Helper legible para claves YYYY-MM (ej. '2026-11' -> 'Nov 2026' / 'Noviembre 2026')
+  const formatMonthKeyLabel = (monthKey, short = false) => {
+    if (!monthKey || !/^\d{4}-\d{2}$/.test(String(monthKey))) return '';
+    const [y, m] = String(monthKey).split('-');
+    const idx = parseInt(m, 10) - 1;
+    if (short) {
+      const s = SHORT_MONTH_NAMES[idx] || m;
+      return `${s.charAt(0).toUpperCase()}${s.slice(1)} ${y}`;
+    }
+    return `${MONTH_NAMES[idx] || m} ${y}`;
+  };
+
+  // Evaluar facturas candidatas a recorrer (cierre de mes o atrasadas de meses anteriores)
+  const rolloverPrompt = useMemo(() => getRolloverPromptData(invoices), [invoices]);
+
+  // Preseleccionar automáticamente las facturas PPD (o todas si ninguna es PPD)
+  useEffect(() => {
+    if (!rolloverPrompt.shouldPrompt || rolloverPrompt.candidates.length === 0) {
+      setSelectedRolloverIds([]);
+      return;
+    }
+    const ppdIds = rolloverPrompt.candidates
+      .filter(inv => normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method) === 'PPD')
+      .map(inv => inv.id);
+    setSelectedRolloverIds(ppdIds.length > 0 ? ppdIds : rolloverPrompt.candidates.map(inv => inv.id));
+  }, [rolloverPrompt]);
+
+  const handleToggleRolloverCandidate = (id) => {
+    setSelectedRolloverIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
+
+  const handleDismissRollover = () => {
+    setIsRolloverDismissed(true);
+    try {
+      window.localStorage.setItem(rolloverDismissStorageKey, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleReopenRollover = () => {
+    setIsRolloverDismissed(false);
+    try {
+      window.localStorage.removeItem(rolloverDismissStorageKey);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleConfirmRollover = async () => {
+    if (!rolloverPrompt.targetMonthKey || selectedRolloverIds.length === 0) return;
+    setIsRollingOver(true);
+    try {
+      const updated = await storageService.rolloverInvoicesToMonth(
+        selectedRolloverIds,
+        rolloverPrompt.targetMonthKey,
+        userRole === 'admin' ? 'ADMIN' : 'KARLA (2020)'
+      );
+      setInvoices(updated);
+      const [targetY, targetM] = rolloverPrompt.targetMonthKey.split('-');
+      if (selectedYear !== 'ALL' && selectedMonth !== 'ALL' && `${selectedYear}-${selectedMonth}` < rolloverPrompt.targetMonthKey) {
+        setSelectedYear(targetY);
+        setSelectedMonth(targetM);
+      }
+      setShowSyncBadge(true);
+      setTimeout(() => setShowSyncBadge(false), 3000);
+    } catch (err) {
+      console.error('Error al recorrer facturas de mes:', err);
+      alert('No se pudieron recorrer las facturas seleccionadas. Intenta nuevamente.');
+    } finally {
+      setIsRollingOver(false);
+    }
+  };
+
+  const handleRolloverSingleInvoice = async (inv) => {
+    if (!inv) return;
+    const eff = getInvoiceEffectivePeriod(inv);
+    const baseKey = eff.key || `${currentYearStr}-${currentMonthStr}`;
+    const targetKey = getNextMonthKey(baseKey);
+    if (!targetKey) return;
+
+    setIsRollingOver(true);
+    try {
+      const updated = await storageService.rolloverInvoicesToMonth(
+        [inv.id],
+        targetKey,
+        userRole === 'admin' ? 'ADMIN' : 'KARLA (2020)'
+      );
+      setInvoices(updated);
+      setStatusConfirmModal({ isOpen: false, invoice: null, targetStatus: 'PAGADA', paymentAddition: '' });
+      setShowSyncBadge(true);
+      setTimeout(() => setShowSyncBadge(false), 3000);
+    } catch (err) {
+      console.error('Error al recorrer factura individual:', err);
+      alert('No se pudo recorrer la factura al siguiente mes.');
+    } finally {
+      setIsRollingOver(false);
+    }
+  };
+
+  // Filter and sort invoices by selected effective accounting month & year (Most recent date at the top)
   const filteredInvoices = useMemo(() => {
     return invoices
       .filter((inv) => {
-        if (!inv.date) return selectedMonth === 'ALL';
-        const [year, month] = inv.date.split('-');
-        
-        const matchesYear = selectedYear === 'ALL' || year === selectedYear;
-        const matchesMonth = selectedMonth === 'ALL' || month === selectedMonth;
+        const eff = getInvoiceEffectivePeriod(inv);
+        if (!eff.key) return selectedMonth === 'ALL';
+
+        const matchesYear = selectedYear === 'ALL' || eff.year === selectedYear;
+        const matchesMonth = selectedMonth === 'ALL' || eff.month === selectedMonth;
 
         return matchesYear && matchesMonth;
       })
@@ -618,6 +747,19 @@ export default function InvoicesModule({ userRole }) {
         return (b.folio || '').localeCompare(a.folio || '', undefined, { numeric: true });
       });
   }, [invoices, selectedMonth, selectedYear]);
+
+  // Facturas recorridas de un mes anterior que aún siguen pendientes o parciales en la vista actual
+  const rolledOverPendingInView = useMemo(() => {
+    return filteredInvoices.filter(inv => {
+      const eff = getInvoiceEffectivePeriod(inv);
+      const fin = getInvoiceFinancials(inv);
+      return eff.isRolledOver && fin.status !== 'PAGADA';
+    });
+  }, [filteredInvoices]);
+
+  const rolledOverPendingTotal = useMemo(() => {
+    return parseFloat(rolledOverPendingInView.reduce((sum, inv) => sum + getInvoiceFinancials(inv).remainingBalance, 0).toFixed(2));
+  }, [rolledOverPendingInView]);
 
   // Estadísticos mensuales, promedios y proyección de ingreso futuro (para tarjeta central de admin)
   const monthlyStats = useMemo(
@@ -971,6 +1113,27 @@ export default function InvoicesModule({ userRole }) {
               <RotateCcw size={13} /> Ir a Mes en Curso ({MONTH_NAMES[parseInt(currentMonthStr, 10) - 1]})
             </button>
           )}
+
+          {rolloverPrompt.shouldPrompt && isRolloverDismissed && (
+            <button
+              type="button"
+              onClick={handleReopenRollover}
+              className="btn-secondary"
+              style={{
+                padding: '0.35rem 0.75rem',
+                minHeight: '36px',
+                fontSize: '0.78rem',
+                gap: '0.35rem',
+                color: '#4338ca',
+                borderColor: '#c7d2fe',
+                background: '#eef2ff',
+                fontWeight: '700'
+              }}
+              title="Ver facturas pendientes sugeridas para recorrer"
+            >
+              <ArrowRightCircle size={14} /> {rolloverPrompt.candidates.length} por recorrer
+            </button>
+          )}
         </div>
       </div>
 
@@ -1046,6 +1209,49 @@ export default function InvoicesModule({ userRole }) {
           </div>
         </div>
 
+        {/* Anotación informativa de facturas recorridas pendientes del mes pasado */}
+        {rolledOverPendingInView.length > 0 && (
+          <div style={{
+            background: 'linear-gradient(135deg, #eef2ff 0%, #fffbeb 100%)',
+            border: '1.5px solid #c7d2fe',
+            borderLeft: '4px solid #4f46e5',
+            borderRadius: '12px',
+            padding: '0.8rem 1.05rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.65rem',
+            fontSize: '0.84rem',
+            color: '#1e1b4b'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <ArrowRightCircle size={18} color="#4f46e5" />
+              <span>
+                <strong>Anotación del mes:</strong> tienes <strong>{rolledOverPendingInView.length}</strong> {rolledOverPendingInView.length === 1 ? 'factura recorrida' : 'facturas recorridas'} del mes pasado pendiente(s) de cobro en este mes (<strong>${rolledOverPendingTotal.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>), ya reflejada(s) en los números de este período.
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+              {rolledOverPendingInView.map(inv => (
+                <span
+                  key={inv.id}
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: '800',
+                    background: '#ffffff',
+                    color: '#4338ca',
+                    border: '1px solid #c7d2fe',
+                    borderRadius: '999px',
+                    padding: '0.15rem 0.55rem'
+                  }}
+                >
+                  {formatFolio(inv.folio)} ({formatMonthKeyLabel(getInvoiceEffectivePeriod(inv).originKey, true)})
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Conditional Rendering: Mobile Touch Cards vs Desktop High Density Table */}
         {isMobile ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -1056,6 +1262,8 @@ export default function InvoicesModule({ userRole }) {
             ) : (
               filteredInvoices.map((inv) => {
                 const fin = getInvoiceFinancials(inv);
+                const eff = getInvoiceEffectivePeriod(inv);
+                const payMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
                 const isrRetained = fin.isrRetained;
                 const ingresoTotal = fin.total;
                 const isExpanded = expandedInvoiceId === inv.id;
@@ -1063,14 +1271,38 @@ export default function InvoicesModule({ userRole }) {
                 return (
                   <div key={inv.id} className="mobile-touch-card">
                     {/* Header Row */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#10b981', background: 'rgba(16, 185, 129, 0.12)', padding: '0.2rem 0.6rem', borderRadius: '8px', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
                           {formatFolio(inv.folio)}
                         </span>
                         <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: '600' }}>
                           {formatShortDate(inv.date)}
                         </span>
+                        <span style={{
+                          fontSize: '0.68rem',
+                          fontWeight: '800',
+                          padding: '0.14rem 0.45rem',
+                          borderRadius: '6px',
+                          background: payMethod === 'PPD' ? 'rgba(99, 102, 241, 0.25)' : 'rgba(148, 163, 184, 0.18)',
+                          color: payMethod === 'PPD' ? '#c7d2fe' : '#cbd5e1',
+                          border: payMethod === 'PPD' ? '1px solid rgba(129, 140, 248, 0.5)' : '1px solid rgba(148, 163, 184, 0.35)'
+                        }}>
+                          {payMethod}
+                        </span>
+                        {eff.isRolledOver && (
+                          <span style={{
+                            fontSize: '0.68rem',
+                            fontWeight: '700',
+                            color: '#fde68a',
+                            background: 'rgba(217, 119, 6, 0.2)',
+                            border: '1px solid rgba(251, 191, 36, 0.45)',
+                            padding: '0.12rem 0.42rem',
+                            borderRadius: '6px'
+                          }}>
+                            ↩ De {formatMonthKeyLabel(eff.originKey, true)}
+                          </span>
+                        )}
                       </div>
 
                       <button
@@ -1179,7 +1411,7 @@ export default function InvoicesModule({ userRole }) {
                 <tr>
                   <th style={{ minWidth: '85px', whiteSpace: 'nowrap' }}>Folio</th>
                   <th style={{ minWidth: '220px', whiteSpace: 'nowrap' }}>RFC / Cliente</th>
-                  <th style={{ minWidth: '115px', whiteSpace: 'nowrap' }}>Fecha</th>
+                  <th style={{ minWidth: '155px', whiteSpace: 'nowrap' }}>Fecha / Pago</th>
                   <th style={{ minWidth: '130px', whiteSpace: 'nowrap', textAlign: 'right' }}>Subtotal</th>
                   <th style={{ minWidth: '125px', whiteSpace: 'nowrap', textAlign: 'right' }}>IVA Trasladado</th>
                   <th style={{ minWidth: '115px', whiteSpace: 'nowrap', textAlign: 'right' }}>Retención ISR</th>
@@ -1198,6 +1430,8 @@ export default function InvoicesModule({ userRole }) {
                 ) : (
                   filteredInvoices.map((inv) => {
                     const fin = getInvoiceFinancials(inv);
+                    const eff = getInvoiceEffectivePeriod(inv);
+                    const payMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
                     const base = fin.baseNeta;
                     const isrRetained = fin.isrRetained;
                     const ingresoTotal = fin.total;
@@ -1231,9 +1465,39 @@ export default function InvoicesModule({ userRole }) {
                           </div>
                         </td>
 
-                        {/* Fecha Formatted DD/mes/YYYY */}
+                        {/* Fecha Formatted DD/mes/YYYY + Método de Pago PUE/PPD + Origen si fue recorrida */}
                         <td style={{ whiteSpace: 'nowrap', fontSize: '0.86rem', color: '#334155', fontWeight: '600' }}>
-                          {formatShortDate(inv.date)}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <span>{formatShortDate(inv.date)}</span>
+                              <span style={{
+                                fontSize: '0.67rem',
+                                fontWeight: '800',
+                                padding: '0.1rem 0.4rem',
+                                borderRadius: '5px',
+                                background: payMethod === 'PPD' ? '#eef2ff' : '#f1f5f9',
+                                color: payMethod === 'PPD' ? '#4338ca' : '#475569',
+                                border: payMethod === 'PPD' ? '1px solid #c7d2fe' : '1px solid #cbd5e1',
+                                letterSpacing: '0.02em'
+                              }}
+                              title={payMethod === 'PPD' ? 'Pago en Parcialidades o Diferido' : 'Pago en Una sola Exhibición'}
+                              >
+                                {payMethod}
+                              </span>
+                            </div>
+                            {eff.isRolledOver && (
+                              <span style={{
+                                fontSize: '0.69rem',
+                                fontWeight: '700',
+                                color: '#b45309',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.2rem'
+                              }}>
+                                ↩ De {formatMonthKeyLabel(eff.originKey, true)}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Subtotal Base con descuento si aplica */}
@@ -1860,7 +2124,7 @@ export default function InvoicesModule({ userRole }) {
 
             <form onSubmit={handleSubmit}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '0.9fr 1fr 1.15fr', gap: '0.85rem' }}>
                   <div className="form-group">
                     <label className="form-label">Folio / Serie:</label>
                     <input
@@ -1882,7 +2146,52 @@ export default function InvoicesModule({ userRole }) {
                       required
                     />
                   </div>
+                  <div className="form-group">
+                    <label className="form-label">Método de Pago (SAT):</label>
+                    <select
+                      className="form-control"
+                      value={formData.paymentMethod}
+                      onChange={(e) => setFormData({ ...formData, paymentMethod: normalizePaymentMethod(e.target.value) })}
+                      style={{
+                        fontWeight: '700',
+                        color: formData.paymentMethod === 'PPD' ? '#4338ca' : '#0f172a',
+                        borderColor: formData.paymentMethod === 'PPD' ? '#818cf8' : undefined,
+                        background: formData.paymentMethod === 'PPD' ? '#eef2ff' : '#ffffff'
+                      }}
+                    >
+                      <option value="PUE">PUE — Una exhibición</option>
+                      <option value="PPD">PPD — Diferido / Parcialidades</option>
+                    </select>
+                  </div>
                 </div>
+
+                {editingId && formData.accountingMonth && (
+                  <div style={{
+                    background: '#eef2ff',
+                    border: '1px solid #c7d2fe',
+                    borderRadius: '10px',
+                    padding: '0.6rem 0.85rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.6rem',
+                    flexWrap: 'wrap',
+                    fontSize: '0.8rem',
+                    color: '#312e81'
+                  }}>
+                    <span>
+                      ↩ Factura recorrida: contabiliza en <strong>{formatMonthKeyLabel(formData.accountingMonth)}</strong> (emisión original: {formatShortDate(formData.date)}).
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setFormData({ ...formData, accountingMonth: null })}
+                      style={{ minHeight: '32px', padding: '0.25rem 0.65rem', fontSize: '0.74rem', fontWeight: '700', color: '#4338ca', borderColor: '#a5b4fc' }}
+                    >
+                      Devolver a su mes original
+                    </button>
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label className="form-label">Cliente:</label>
@@ -2564,6 +2873,9 @@ export default function InvoicesModule({ userRole }) {
       {statusConfirmModal.isOpen && statusConfirmModal.invoice && (() => {
         const inv = statusConfirmModal.invoice;
         const fin = getInvoiceFinancials(inv);
+        const eff = getInvoiceEffectivePeriod(inv);
+        const payMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
+        const nextMonthForInv = eff.key ? getNextMonthKey(eff.key) : null;
         const addVal = parseFloat(statusConfirmModal.paymentAddition) || 0;
         const projectedPaid = parseFloat(Math.min(fin.total, fin.paidAmount + Math.max(0, addVal)).toFixed(2));
         const projectedRemaining = parseFloat(Math.max(0, fin.total - projectedPaid).toFixed(2));
@@ -2591,8 +2903,32 @@ export default function InvoicesModule({ userRole }) {
                     <h3 style={{ fontWeight: '800', color: '#0f172a', margin: 0, fontSize: '1.12rem' }}>
                       Cobro y Pagos Parciales
                     </h3>
-                    <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                      Factura {formatFolio(inv.folio)} • {inv.clientName}
+                    <span style={{ fontSize: '0.76rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <span>Factura {formatFolio(inv.folio)} • {inv.clientName}</span>
+                      <span style={{
+                        fontSize: '0.67rem',
+                        fontWeight: '800',
+                        padding: '0.08rem 0.38rem',
+                        borderRadius: '5px',
+                        background: payMethod === 'PPD' ? '#eef2ff' : '#f1f5f9',
+                        color: payMethod === 'PPD' ? '#4338ca' : '#475569',
+                        border: payMethod === 'PPD' ? '1px solid #c7d2fe' : '1px solid #cbd5e1'
+                      }}>
+                        {payMethod}
+                      </span>
+                      {eff.isRolledOver && (
+                        <span style={{
+                          fontSize: '0.68rem',
+                          fontWeight: '700',
+                          color: '#b45309',
+                          background: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          borderRadius: '5px',
+                          padding: '0.08rem 0.38rem'
+                        }}>
+                          ↩ {formatMonthKeyLabel(eff.originKey, true)} → {formatMonthKeyLabel(eff.key, true)}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -2716,6 +3052,30 @@ export default function InvoicesModule({ userRole }) {
                 </button>
 
                 <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  {fin.status !== 'PAGADA' && nextMonthForInv && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={isRollingOver}
+                      onClick={() => handleRolloverSingleInvoice(inv)}
+                      style={{
+                        color: '#4338ca',
+                        borderColor: '#c7d2fe',
+                        background: '#eef2ff',
+                        padding: '0.5rem 0.9rem',
+                        fontSize: '0.82rem',
+                        fontWeight: '700',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        opacity: isRollingOver ? 0.65 : 1
+                      }}
+                    >
+                      <ArrowRightCircle size={14} />
+                      {isRollingOver ? 'Moviendo...' : `Recorrer a ${formatMonthKeyLabel(nextMonthForInv, true)}`}
+                    </button>
+                  )}
+
                   {fin.status !== 'PENDIENTE' && (
                     <button
                       type="button"
@@ -2750,6 +3110,156 @@ export default function InvoicesModule({ userRole }) {
           </div>
         );
       })()}
+
+      {/* Tarjeta Flotante de Fin de Mes / Pendientes del Mes Pasado */}
+      {rolloverPrompt.shouldPrompt && !isRolloverDismissed && (
+        <div
+          role="dialog"
+          aria-label="Recorrer facturas pendientes al siguiente mes"
+          style={{
+            position: 'fixed',
+            bottom: isMobile ? '1rem' : '1.5rem',
+            right: isMobile ? '1rem' : '1.5rem',
+            left: isMobile ? '1rem' : 'auto',
+            width: isMobile ? 'auto' : '420px',
+            maxWidth: 'calc(100vw - 2rem)',
+            zIndex: 950,
+            background: '#ffffff',
+            borderRadius: '18px',
+            border: '1.5px solid #c7d2fe',
+            boxShadow: '0 20px 50px -12px rgba(30, 27, 75, 0.28), 0 0 0 1px rgba(99, 102, 241, 0.08)',
+            overflow: 'hidden'
+          }}
+        >
+          <div style={{
+            background: rolloverPrompt.mode === 'overdue'
+              ? 'linear-gradient(135deg, #4338ca, #6366f1)'
+              : 'linear-gradient(135deg, #0f172a, #4338ca)',
+            color: '#ffffff',
+            padding: '0.9rem 1.15rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem' }}>
+              <ArrowRightCircle size={22} style={{ marginTop: '0.1rem', flexShrink: 0 }} />
+              <div>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '800', lineHeight: 1.25 }}>
+                  {rolloverPrompt.candidates.length} {rolloverPrompt.candidates.length === 1 ? 'factura sin reflejar pago' : 'facturas sin reflejar pago'}
+                </h4>
+                <p style={{ margin: '0.2rem 0 0', fontSize: '0.76rem', opacity: 0.92, lineHeight: 1.35 }}>
+                  {rolloverPrompt.mode === 'overdue'
+                    ? `Pendientes de meses anteriores. ¿Recorrer para ${formatMonthKeyLabel(rolloverPrompt.targetMonthKey)}?`
+                    : `Cierre de mes detectado. ¿Recorrer para ${formatMonthKeyLabel(rolloverPrompt.targetMonthKey)}?`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissRollover}
+              aria-label="Cerrar aviso por hoy"
+              style={{ background: 'rgba(255,255,255,0.16)', border: 'none', color: '#ffffff', borderRadius: '8px', width: '28px', height: '28px', cursor: 'pointer', flexShrink: 0, fontWeight: '700' }}
+            >
+              ✕
+            </button>
+          </div>
+
+          <div style={{ padding: '0.9rem 1.1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.45rem', paddingRight: '0.15rem' }}>
+              {rolloverPrompt.candidates.map((inv) => {
+                const fin = getInvoiceFinancials(inv);
+                const eff = getInvoiceEffectivePeriod(inv);
+                const payMethod = normalizePaymentMethod(inv.paymentMethod ?? inv.payment_method);
+                const checked = selectedRolloverIds.includes(inv.id);
+
+                return (
+                  <label
+                    key={inv.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.6rem',
+                      padding: '0.55rem 0.7rem',
+                      minHeight: '44px',
+                      borderRadius: '10px',
+                      border: `1px solid ${checked ? '#818cf8' : '#e2e8f0'}`,
+                      background: checked ? '#eef2ff' : '#f8fafc',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleRolloverCandidate(inv.id)}
+                        disabled={isRollingOver}
+                        style={{ width: '16px', height: '16px', accentColor: '#4f46e5', flexShrink: 0 }}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.82rem', color: '#0f172a' }}>{formatFolio(inv.folio)}</strong>
+                          <span style={{
+                            fontSize: '0.64rem',
+                            fontWeight: '800',
+                            padding: '0.06rem 0.34rem',
+                            borderRadius: '4px',
+                            background: payMethod === 'PPD' ? '#4f46e5' : '#cbd5e1',
+                            color: payMethod === 'PPD' ? '#ffffff' : '#334155'
+                          }}>
+                            {payMethod}
+                          </span>
+                          <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                            {formatMonthKeyLabel(eff.key, true)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {inv.clientName}
+                        </div>
+                      </div>
+                    </div>
+                    <strong style={{ fontSize: '0.82rem', color: '#b45309', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      ${fin.remainingBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                    </strong>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.55rem' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={isRollingOver}
+                onClick={handleDismissRollover}
+                style={{ minHeight: '40px', padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}
+              >
+                Ahora no
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={isRollingOver || selectedRolloverIds.length === 0}
+                onClick={handleConfirmRollover}
+                style={{
+                  flex: 1,
+                  minHeight: '40px',
+                  padding: '0.45rem 0.95rem',
+                  fontSize: '0.82rem',
+                  background: 'linear-gradient(135deg, #4338ca, #4f46e5)',
+                  opacity: isRollingOver || selectedRolloverIds.length === 0 ? 0.6 : 1,
+                  justifyContent: 'center'
+                }}
+              >
+                {isRollingOver
+                  ? 'Recorriendo...'
+                  : `Recorrer seleccionadas (${selectedRolloverIds.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,14 @@
 # 📜 BITACORA.md — Conta Inovatel
 
+## 📅 Sesión: 31 de Diciembre 2026 — Método de Pago SAT (PUE/PPD) y Recorrido Mensual de Facturas
+- **Base de Datos & RPC (`supabase_invoice_rollover_migration.sql`, `supabase/schema.sql`, `scripts/audit-supabase.js`, `bin/audit-db.js`):** Agregadas columnas `payment_method` (`'PUE' | 'PPD'`, default `'PUE'`) y `accounting_month` (`'YYYY-MM' | NULL`) a `public.invoices` sin sobrescribir `date`; actualizada RPC `crear_factura_completa` (DROP firma previa 20 params + CREATE 22 params + `REVOKE ... FROM PUBLIC, anon`). Validado en vivo en Supabase (10/10 tablas HTTP 200, 23 columnas en `invoices`, `anon` bloqueado).
+- **Fuente Única de Verdad (`src/utils/invoicePaymentUtils.js`):** Agregadas `normalizePaymentMethod`, `normalizeAccountingMonth`, `getNextMonthKey`, `getInvoiceEffectivePeriod` y `getRolloverPromptData` (hora local).
+- **Parser XML & Dual-Sync (`src/services/ocrService.js`, `src/services/storageService.js`):** Autodetección de `@_MetodoPago` en CFDI XML y método DB-First `rolloverInvoicesToMonth` con fallback progresivo `PGRST204` y auditoría `RECORRER_FACTURAS_MES`.
+- **Consumidores E2E (`src/components/InvoicesModule.jsx`, `src/components/ProviderDeductionsModule.jsx`, `src/components/AnalyticsModule.jsx`, `src/utils/monthlyForecastUtils.js`):** Conectados a `getInvoiceEffectivePeriod`. En `InvoicesModule.jsx`: selector `PUE`/`PPD` junto a Fecha, badges y origen `↩ De [Mes]`, banner de anotación del mes, botón individual de recorrido y tarjeta flotante de fin de mes / atrasadas (con preselección `PPD`).
+- **Pruebas & PWA:** Agregado `scripts/test-invoice-rollover.js` en `npm test` (5/5 suites en verde) y Service Worker actualizado a `conta-inovatel-v2.13-live`.
+
+---
+
 ## 📅 Sesión: 20 de Diciembre 2026 — Blindaje 2FA TOTP (MFA Admin) & Higiene de Documentación
 - **Utilidades y Componentes MFA (`src/utils/mfaUtils.js`, `src/components/AdminMfaSetupCard.jsx`, `src/components/MfaChallengeModal.jsx`):** Implementación nativa con `supabase.auth.mfa` (AAL2 TOTP) exclusiva para el perfil Administrador (sin afectar el flujo operativo de Karla). Incluye QR SVG convertido a `data:image/svg+xml` (anti-XSS), copia de clave secreta, verificación de 6 dígitos y desactivación con confirmación + registro en `audit_logs`.
 - **Integración E2E (`src/services/securityService.js`, `src/components/ConfigModal.jsx`, `src/components/LoginGateModal.jsx`, `src/components/RestrictedModal.jsx`, `src/App.jsx`):** Reto 2FA automático al iniciar sesión, al desbloquear módulos restringidos desde Karla y al reanudar una sesión `aal1` con factor verificado (pausando la sincronización hasta validar AAL2).

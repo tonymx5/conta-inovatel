@@ -3,7 +3,7 @@ import { BarChart3, PieChart as PieIcon, TrendingUp, Calendar, CalendarRange, Hi
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import { storageService } from '../services/storageService';
 import { MONTH_NAMES } from '../utils/dateFormatter';
-import { getInvoiceFinancials } from '../utils/invoicePaymentUtils';
+import { getInvoiceFinancials, getInvoiceEffectivePeriod } from '../utils/invoicePaymentUtils';
 
 const SECTOR_COLORS = {
   Trabajo: '#10b981',
@@ -44,12 +44,12 @@ export default function AnalyticsModule() {
   const [selectedYear, setSelectedYear] = useState(currentYearStr);
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const invs = storageService.getInvoices();
-    const hasCurrentMonth = invs.some(i => i.date && i.date.startsWith(`${currentYearStr}-${currentMonthStr}`));
+    const hasCurrentMonth = invs.some(i => getInvoiceEffectivePeriod(i).key === `${currentYearStr}-${currentMonthStr}`);
     if (!hasCurrentMonth) {
       const prevMonthNum = currentDate.getMonth();
       if (prevMonthNum >= 1) {
         const prevMonthStr = String(prevMonthNum).padStart(2, '0');
-        const hasPrevMonth = invs.some(i => i.date && i.date.startsWith(`${currentYearStr}-${prevMonthStr}`));
+        const hasPrevMonth = invs.some(i => getInvoiceEffectivePeriod(i).key === `${currentYearStr}-${prevMonthStr}`);
         if (hasPrevMonth) return prevMonthStr;
       }
     }
@@ -96,7 +96,10 @@ export default function AnalyticsModule() {
         }
       });
     };
-    addDateYears(invoices);
+    invoices.forEach(inv => {
+      const eff = getInvoiceEffectivePeriod(inv);
+      if (eff.year && eff.year.length === 4) yearsSet.add(eff.year);
+    });
     addDateYears(cardExpenses);
     addDateYears(otherIncome);
     addDateYears(deposits.filter(d => d.profile === 'edson'));
@@ -122,9 +125,19 @@ export default function AnalyticsModule() {
     });
   }, [filterType, selectedYear, selectedMonth]);
 
-  // Filtered Datasets (Depósitos vinculados EXCLUSIVAMENTE al perfil Edson)
+  // Filtered Datasets (Depósitos vinculados EXCLUSIVAMENTE al perfil Edson; Facturas por período contable efectivo)
   const edsonDeposits = useMemo(() => deposits.filter(d => d.profile === 'edson'), [deposits]);
-  const filteredInvoices = useMemo(() => filterByPeriod(invoices), [invoices, filterByPeriod]);
+  const filteredInvoices = useMemo(() => {
+    if (!invoices || !Array.isArray(invoices)) return [];
+    if (filterType === 'historico') return invoices;
+    return invoices.filter(inv => {
+      const eff = getInvoiceEffectivePeriod(inv);
+      if (!eff.key) return false;
+      if (filterType === 'anual') return eff.year === selectedYear;
+      if (filterType === 'mes') return eff.year === selectedYear && eff.month === selectedMonth;
+      return true;
+    });
+  }, [invoices, filterType, selectedYear, selectedMonth]);
   const filteredCardExpenses = useMemo(() => filterByPeriod(cardExpenses), [cardExpenses, filterByPeriod]);
   const filteredOtherIncome = useMemo(() => filterByPeriod(otherIncome), [otherIncome, filterByPeriod]);
   const filteredDeposits = useMemo(() => filterByPeriod(edsonDeposits), [edsonDeposits, filterByPeriod]);

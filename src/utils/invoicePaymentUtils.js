@@ -81,3 +81,164 @@ export function getInvoiceFinancials(inv) {
     collectedIsr: parseFloat((isrRetained * collectionRatio).toFixed(2))
   };
 }
+
+/**
+ * Normaliza el método de pago CFDI SAT a las 2 opciones válidas: 'PUE' | 'PPD'.
+ */
+export function normalizePaymentMethod(value) {
+  return String(value || '').toUpperCase().trim() === 'PPD' ? 'PPD' : 'PUE';
+}
+
+/**
+ * Normaliza un mes contable al formato 'YYYY-MM' válido (01..12).
+ * Devuelve null si el valor está vacío o no es válido.
+ */
+export function normalizeAccountingMonth(value) {
+  if (!value) return null;
+  const clean = String(value).trim();
+  const match = clean.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return null;
+  const monthNum = parseInt(match[2], 10);
+  if (monthNum < 1 || monthNum > 12) return null;
+  return `${match[1]}-${match[2]}`;
+}
+
+/**
+ * Calcula la clave del mes siguiente a partir de 'YYYY-MM'.
+ * Ejemplo: '2026-12' -> '2027-01'.
+ */
+export function getNextMonthKey(yearMonthKey) {
+  const normalized = normalizeAccountingMonth(yearMonthKey);
+  if (!normalized) return null;
+  const [yearStr, monthStr] = normalized.split('-');
+  let year = parseInt(yearStr, 10);
+  let month = parseInt(monthStr, 10) + 1;
+  if (month > 12) {
+    month = 1;
+    year += 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function extractYearMonthFromDate(dateStr) {
+  if (!dateStr) return null;
+  const clean = String(dateStr).trim().split('T')[0];
+  const parts = clean.split('-');
+  if (parts.length < 2) return null;
+  const year = parts[0];
+  const monthNum = parseInt(parts[1], 10);
+  if (!/^\d{4}$/.test(year) || Number.isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
+    return null;
+  }
+  const month = String(monthNum).padStart(2, '0');
+  return { year, month, key: `${year}-${month}` };
+}
+
+/**
+ * Obtiene el período contable efectivo de una factura.
+ * Respeta la fecha original de emisión (`date`) y, si existe un `accountingMonth`
+ * distinto al mes de emisión, la factura contabiliza en ese mes destino.
+ */
+export function getInvoiceEffectivePeriod(inv) {
+  const origin = extractYearMonthFromDate(inv?.date);
+  const originYear = origin?.year || null;
+  const originMonth = origin?.month || null;
+  const originKey = origin?.key || null;
+
+  const accMonth = normalizeAccountingMonth(inv?.accountingMonth ?? inv?.accounting_month);
+
+  if (accMonth && accMonth !== originKey) {
+    const [year, month] = accMonth.split('-');
+    return {
+      year,
+      month,
+      key: accMonth,
+      originYear,
+      originMonth,
+      originKey,
+      isRolledOver: true
+    };
+  }
+
+  return {
+    year: originYear,
+    month: originMonth,
+    key: originKey,
+    originYear,
+    originMonth,
+    originKey,
+    isRolledOver: false
+  };
+}
+
+/**
+ * Evalúa si debe mostrarse la tarjeta flotante para recorrer facturas
+ * pendientes/parciales al mes actual (atrasadas) o al mes siguiente (cierre de mes).
+ */
+export function getRolloverPromptData(invoices = [], referenceDate = new Date()) {
+  const ref = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
+    ? referenceDate
+    : new Date();
+  const year = ref.getFullYear();
+  const monthNum = ref.getMonth() + 1;
+  const day = ref.getDate();
+  const currentKey = `${year}-${String(monthNum).padStart(2, '0')}`;
+  const daysInMonth = new Date(year, monthNum, 0).getDate();
+  const isMonthEndWindow = (daysInMonth - day) <= 2;
+
+  const sortCandidates = (list) => {
+    return list.sort((a, b) => {
+      const methodA = normalizePaymentMethod(a?.paymentMethod ?? a?.payment_method);
+      const methodB = normalizePaymentMethod(b?.paymentMethod ?? b?.payment_method);
+      if (methodA !== methodB) {
+        return methodA === 'PPD' ? -1 : 1;
+      }
+      return String(b?.date || '').localeCompare(String(a?.date || ''));
+    });
+  };
+
+  const unpaid = (invoices || []).filter((inv) => {
+    if (!inv) return false;
+    const fin = getInvoiceFinancials(inv);
+    return fin.status === 'PENDIENTE' || fin.status === 'PARCIAL';
+  });
+
+  // Prioridad 1: Facturas no liquidadas de meses anteriores al mes actual
+  const overdueCandidates = unpaid.filter((inv) => {
+    const eff = getInvoiceEffectivePeriod(inv);
+    return !!eff.key && eff.key < currentKey;
+  });
+
+  if (overdueCandidates.length > 0) {
+    return {
+      shouldPrompt: true,
+      mode: 'overdue',
+      targetMonthKey: currentKey,
+      candidates: sortCandidates(overdueCandidates)
+    };
+  }
+
+  // Prioridad 2: Últimos 3 días del mes actual con facturas no liquidadas
+  if (isMonthEndWindow) {
+    const monthEndCandidates = unpaid.filter((inv) => {
+      const eff = getInvoiceEffectivePeriod(inv);
+      return eff.key === currentKey;
+    });
+
+    if (monthEndCandidates.length > 0) {
+      return {
+        shouldPrompt: true,
+        mode: 'month_end',
+        targetMonthKey: getNextMonthKey(currentKey),
+        candidates: sortCandidates(monthEndCandidates)
+      };
+    }
+  }
+
+  return {
+    shouldPrompt: false,
+    mode: null,
+    targetMonthKey: null,
+    candidates: []
+  };
+}

@@ -27,7 +27,7 @@ if (!supabaseUrl || !activeKey) {
 const supabase = createClient(supabaseUrl, activeKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const schemaBlueprint = {
-  invoices: ['id', 'folio', 'client_name', 'date', 'total', 'status'],
+  invoices: ['id', 'folio', 'client_name', 'date', 'total', 'status', 'payment_method', 'accounting_month'],
   clients: ['id', 'name', 'rfc', 'created_at'],
   deductibles: ['id', 'provider_name', 'date', 'total'],
   account_deposits: ['id', 'concept', 'amount', 'date'],

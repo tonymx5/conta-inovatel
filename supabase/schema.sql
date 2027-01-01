@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS public.invoices (
     base_neta NUMERIC(15,2) DEFAULT 0,
     total NUMERIC(15,2) NOT NULL DEFAULT 0,
     status TEXT DEFAULT 'PAGADA',
+    has_partial_payment BOOLEAN DEFAULT FALSE,
+    paid_amount NUMERIC(15,2) DEFAULT 0,
+    payment_method TEXT DEFAULT 'PUE',
+    accounting_month TEXT,
     created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
