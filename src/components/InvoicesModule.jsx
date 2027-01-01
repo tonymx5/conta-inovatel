@@ -2212,14 +2212,14 @@ export default function InvoicesModule({ userRole }) {
                         onClick={() => setFormData({ ...formData, paymentMethod: 'PUE' })}
                         title="Pago en Una sola Exhibición"
                         style={{
-                          border: 'none',
+                          border: formData.paymentMethod === 'PUE' ? '1.5px solid #86efac' : '1.5px solid transparent',
                           borderRadius: '8px',
-                          background: formData.paymentMethod === 'PUE' ? '#ffffff' : 'transparent',
-                          color: formData.paymentMethod === 'PUE' ? '#0f172a' : '#64748b',
+                          background: formData.paymentMethod === 'PUE' ? '#dcfce7' : 'transparent',
+                          color: formData.paymentMethod === 'PUE' ? '#15803d' : '#64748b',
                           fontWeight: '800',
                           fontSize: '0.82rem',
                           cursor: 'pointer',
-                          boxShadow: formData.paymentMethod === 'PUE' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none',
+                          boxShadow: formData.paymentMethod === 'PUE' ? '0 2px 6px rgba(22,163,74,0.14)' : 'none',
                           transition: 'all 0.2s ease'
                         }}
                       >
@@ -2230,14 +2230,14 @@ export default function InvoicesModule({ userRole }) {
                         onClick={() => setFormData({ ...formData, paymentMethod: 'PPD' })}
                         title="Pago en Parcialidades o Diferido"
                         style={{
-                          border: 'none',
+                          border: formData.paymentMethod === 'PPD' ? '1.5px solid #86efac' : '1.5px solid transparent',
                           borderRadius: '8px',
-                          background: formData.paymentMethod === 'PPD' ? '#eef2ff' : 'transparent',
-                          color: formData.paymentMethod === 'PPD' ? '#4338ca' : '#64748b',
+                          background: formData.paymentMethod === 'PPD' ? '#dcfce7' : 'transparent',
+                          color: formData.paymentMethod === 'PPD' ? '#15803d' : '#64748b',
                           fontWeight: '800',
                           fontSize: '0.82rem',
                           cursor: 'pointer',
-                          boxShadow: formData.paymentMethod === 'PPD' ? '0 2px 6px rgba(79,70,229,0.16)' : 'none',
+                          boxShadow: formData.paymentMethod === 'PPD' ? '0 2px 6px rgba(22,163,74,0.14)' : 'none',
                           transition: 'all 0.2s ease'
                         }}
                       >

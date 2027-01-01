@@ -1,5 +1,5 @@
-// Service Worker for Conta Inovatel PWA (v2.15 Live Compact Modal Row & Network-First)
-const CACHE_NAME = 'conta-inovatel-v2.15-live';
+// Service Worker for Conta Inovatel PWA (v2.16 Live Green PUE/PPD Highlight & Network-First)
+const CACHE_NAME = 'conta-inovatel-v2.16-live';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
