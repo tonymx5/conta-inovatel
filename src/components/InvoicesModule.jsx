@@ -2179,20 +2179,21 @@ export default function InvoicesModule({ userRole }) {
             </div>
 
             <form onSubmit={handleSubmit}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '0.9fr 1fr 1.15fr', gap: '0.85rem' }}>
-                  <div className="form-group">
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.05rem', overflowX: 'hidden' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '115px 158px 1fr', gap: '0.75rem', alignItems: 'end' }}>
+                  <div className="form-group" style={{ minWidth: 0, margin: 0 }}>
                     <label className="form-label">Folio / Serie:</label>
                     <input
                       type="text"
                       className="form-control"
-                      placeholder="Ej: FK-659"
+                      placeholder="FK-659"
                       value={formData.folio}
                       onChange={(e) => setFormData({ ...formData, folio: e.target.value.toUpperCase() })}
                       onBlur={(e) => setFormData({ ...formData, folio: formatFolio(e.target.value) })}
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '0.55rem 0.65rem' }}
                     />
                   </div>
-                  <div className="form-group">
+                  <div className="form-group" style={{ minWidth: 0, margin: 0 }}>
                     <label className="form-label">Fecha:</label>
                     <input
                       type="date"
@@ -2200,24 +2201,49 @@ export default function InvoicesModule({ userRole }) {
                       value={formData.date}
                       onChange={(e) => setFormData({ ...formData, date: e.target.value })}
                       required
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '0.55rem 0.6rem' }}
                     />
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Método de Pago (SAT):</label>
-                    <select
-                      className="form-control"
-                      value={formData.paymentMethod}
-                      onChange={(e) => setFormData({ ...formData, paymentMethod: normalizePaymentMethod(e.target.value) })}
-                      style={{
-                        fontWeight: '700',
-                        color: formData.paymentMethod === 'PPD' ? '#4338ca' : '#0f172a',
-                        borderColor: formData.paymentMethod === 'PPD' ? '#818cf8' : undefined,
-                        background: formData.paymentMethod === 'PPD' ? '#eef2ff' : '#ffffff'
-                      }}
-                    >
-                      <option value="PUE">PUE — Una exhibición</option>
-                      <option value="PPD">PPD — Diferido / Parcialidades</option>
-                    </select>
+                  <div className="form-group" style={{ minWidth: 0, margin: 0 }}>
+                    <label className="form-label">Método de Pago:</label>
+                    <div style={{ background: '#f1f5f9', padding: '0.25rem', borderRadius: '11px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem', height: '42px', boxSizing: 'border-box', alignItems: 'stretch' }}>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, paymentMethod: 'PUE' })}
+                        title="Pago en Una sola Exhibición"
+                        style={{
+                          border: 'none',
+                          borderRadius: '8px',
+                          background: formData.paymentMethod === 'PUE' ? '#ffffff' : 'transparent',
+                          color: formData.paymentMethod === 'PUE' ? '#0f172a' : '#64748b',
+                          fontWeight: '800',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          boxShadow: formData.paymentMethod === 'PUE' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        PUE
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, paymentMethod: 'PPD' })}
+                        title="Pago en Parcialidades o Diferido"
+                        style={{
+                          border: 'none',
+                          borderRadius: '8px',
+                          background: formData.paymentMethod === 'PPD' ? '#eef2ff' : 'transparent',
+                          color: formData.paymentMethod === 'PPD' ? '#4338ca' : '#64748b',
+                          fontWeight: '800',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          boxShadow: formData.paymentMethod === 'PPD' ? '0 2px 6px rgba(79,70,229,0.16)' : 'none',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        PPD
+                      </button>
+                    </div>
                   </div>
                 </div>
 
